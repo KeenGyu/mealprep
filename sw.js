@@ -1,4 +1,5 @@
-const P='mealprep-',C=P+'v11',F=['./','index.html','prices.js','core.js','fit.js','app.js','fitui.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+const P='mealprep-',C=P+'v12',F=['./','prices.js','core.js','fit.js','app.js','fitui.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith(P)&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;e.respondWith(caches.open(C).then(c=>c.match(e.request,{ignoreSearch:true})).then(r=>r||fetch(e.request)))});
+// Some hosts redirect /index.html to /, and a redirected copy cannot open the app, so both use the saved ./ page.
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET')return;const q=e.request.mode==='navigate'&&/\/(index\.html)?$/.test(new URL(e.request.url).pathname)?'./':e.request;e.respondWith(caches.open(C).then(c=>c.match(q,{ignoreSearch:true})).then(r=>r||fetch(e.request)))});
