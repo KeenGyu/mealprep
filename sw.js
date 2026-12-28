@@ -1,4 +1,4 @@
-const P='mealprep-',C=P+'v12',F=['./','prices.js','core.js','fit.js','app.js','fitui.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+const P='mealprep-',C=P+'v13',F=['./','style.css','serif.woff2','serif-ext.woff2','sans.woff2','sans-ext.woff2','athlete.webp','prices.js','core.js','fit.js','app.js','fitui.js','manifest.webmanifest','icon-192.png','icon-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith(P)&&x!==C).map(x=>caches.delete(x)))).then(()=>self.clients.claim())));
 // Some hosts redirect /index.html to /, and a redirected copy cannot open the app, so both use the saved ./ page.

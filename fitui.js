@@ -10,10 +10,10 @@ const leftText = (f, g) => { const n = g.kcal - f.kcal; return n >= 0 ? `${r0(n)
 
 /** Fitness summary for the Home screen. */
 function fitCard() {
-  const now = today(), g = goals(S, now), f = dayFood(S, now), kg = currentKg(S), wk = weeklyRate(S.body, now), n = streak(S, now);
-  return `<div class="card"><h3>💪 Fitness today <button class="lnk" data-a="ft" data-t="today">Open →</button></h3>
-  ${g.setup ? `<p>${esc(g.why)}</p><button class="p" data-a="ft" data-t="goal">Set up my goals</button>` : `${macroBars(f, g)}${g.ok ? `<p class="muted">${leftText(f, g)}</p>` : `<p class="muted">${esc(g.why)}</p>`}`}
-  <p class="muted">${kg ? `Weight trend <b>${r1(kg)} kg</b>${wk === null ? '' : ` · ${signed(wk, 'kg a week')}`}` : 'No weight logged yet'}${n > 1 ? ` · 🔥 ${n}-day logging streak` : ''}</p></div>`;
+  const now = today(), g = goals(S, now), f = dayFood(S, now), r = dayRec(S, now), min = S.workouts.filter(w => w.date === now && w.type === 'cardio').reduce((t, w) => t + w.min, 0), lifts = S.workouts.filter(w => w.date === now && w.type === 'strength').length, pct = g.ok ? f.kcal / g.kcal * 100 : 0;
+  return `<section class="card fitcard w7 ${g.setup ? '' : 'on'}"><img class="athlete" src="athlete.webp" width="404" height="338" alt=""><h3><span>${icon('lift')}Fitness today</span><button class="lnk" data-a="ft" data-t="today">View details →</button></h3>
+  ${g.setup ? `<p style="max-width:56%">${esc(g.why)}</p><button class="p" data-a="ft" data-t="goal">Set up my goals</button>` : `<div class="fitline">${g.ok ? `<div class="ring" data-bar="ring" style="--p:${Math.min(100, pct)}" role="img" aria-label="${r0(pct)}% of today’s calorie goal"><div><b>${r0(pct)}%</b><small>of calories</small></div></div>` : `<p class="muted" style="max-width:56%">${esc(g.why)}</p>`}
+  <div class="trio"><div><b>${r0(f.kcal)}</b><small>${g.ok ? `of ${r0(g.kcal)} kcal` : 'kcal eaten'}</small></div><div><b>${r0(f.p)} g</b><small>${g.ok ? `of ${g.p} g protein` : 'protein'}</small></div><div><b>${min ? min + ' min' : lifts ? lifts + (lifts > 1 ? ' lifts' : ' lift') : r.steps ? r0(r.steps) : '0 min'}</b><small>${min || lifts || !r.steps ? 'workout' : 'steps'}</small></div></div></div>`}</section>`;
 }
 
 /* ---------- weight chart ---------- */
@@ -66,9 +66,9 @@ const F = {
     ${[['kcal', 'Calories', 'required'], ['p', 'Protein (g)', ''], ['c', 'Carbs (g)', ''], ['f', 'Fat (g)', ''], ['na', 'Sodium (mg)', '']].map(([n, l, q]) => `<input name="${n}" type="number" min="0" max="10000" step="any" inputmode="decimal" placeholder="${l}" aria-label="${l}" ${q}>`).join('')}
     <input name="cost" type="number" min="0" step="any" inputmode="decimal" placeholder="₱ cost (optional)" aria-label="Cost, optional"><button class="p">Add</button></form><p class="muted">A cost is also recorded in your budget under Eating out.</p></details>
     <label class="chk card"><input type="checkbox" data-c="complete" ${r.complete ? 'checked' : ''}> I logged everything I ate this day</label>
-    <h2>Water, sleep and steps</h2><div class="card"><div class="pr"><span>💧 Water<small>${r0(r.water)} ml</small></span><span><button data-a="water" data-n="-250" aria-label="Remove 250 ml of water" ${r.water ? '' : 'disabled'}>−</button> <button data-a="water" data-n="250">+ 250 ml</button></span></div>
-    <label class="pr"><span>😴 Sleep</span><span>${nInput('data-c="dayf" data-f="sleep" max="24" class="sm"', r.sleep || '', 'Hours of sleep')} hours</span></label>
-    <label class="pr"><span>👟 Steps</span><span>${nInput('data-c="dayf" data-f="steps" max="200000" class="sm"', r.steps || '', 'Steps')}</span></label></div>`;
+    <h2>Water, sleep and steps</h2><div class="card"><div class="pr"><span>Water<small>${r0(r.water)} ml</small></span><span><button data-a="water" data-n="-250" aria-label="Remove 250 ml of water" ${r.water ? '' : 'disabled'}>−</button> <button data-a="water" data-n="250">+ 250 ml</button></span></div>
+    <label class="pr"><span>Sleep</span><span>${nInput('data-c="dayf" data-f="sleep" max="24" class="sm"', r.sleep || '', 'Hours of sleep')} hours</span></label>
+    <label class="pr"><span>Steps</span><span>${nInput('data-c="dayf" data-f="steps" max="200000" class="sm"', r.steps || '', 'Steps')}</span></label></div>`;
   },
   body() {
     const now = today(), kg = currentKg(S), cm = latest(S, 'height'), P = S.profile, age = ageOn(P.birth, now), adult = age === null || age >= 18, w = latest(S, 'waist'), b = bmi(kg, cm), wk = weeklyRate(S.body, now);
@@ -114,7 +114,7 @@ const F = {
     <div class="card"><h3>Your real daily calorie use</h3>${a.tdee ? `<p>From ${a.days} fully logged days: about <b>${r0(a.tdee)} kcal</b> a day, give or take a few hundred. You ate about ${r0(a.eaten)} kcal while your weight changed ${signed(a.rate, 'kg a week')}.</p>${a.low ? '<p class="warn">This is well below the formula. The usual reason is food that wasn’t logged, not a slow metabolism. Check your log first.</p>' : ''}${a.use !== a.tdee ? '<p class="muted">To be safe, the goal moves by at most 10% at a time.</p>' : ''}<button class="p" data-a="usetdee" data-n="${a.use}" data-low="${a.low ? 1 : ''}">Use ${r0(a.use)} kcal</button>` : `<p class="muted">After about 3–4 weeks of logging, the app can work this out from your food and weight. ${esc(a.why)}</p>`}${P.tdee ? ' <button data-a="usetdee" data-n="0">Go back to the formula</button>' : ''}</div>` : `<div class="card alert">${esc(g.why)}</div>`}`;
   }
 };
-V.fit = () => `<h1>Fitness</h1><div class="seg">${[['today', 'Today'], ['body', 'Body'], ['train', 'Training'], ['goal', 'Goals']].map(([k, l]) => `<button data-a="ft" data-t="${k}" class="${ft === k ? 'on' : ''}" aria-pressed="${ft === k}">${l}</button>`).join('')}</div>${F[ft]()}`;
+V.fit = () => `<h1>Fitness</h1><div class="seg">${[['today', 'Today'], ['body', 'Body'], ['train', 'Training'], ['goal', 'Goals']].map(([k, l]) => `<button data-a="ft" data-t="${k}" class="${ft === k ? 'on' : ''}" aria-pressed="${ft === k}">${l}</button>`).join('')}</div><div class="pane">${F[ft]()}</div>`;
 V.sources = () => {
   const link = (u, t) => `<li><a href="${u}" target="_blank" rel="noopener">${t}</a></li>`;
   return `<h1>About the numbers</h1><p class="muted">Researched December 28, 2026. Where the evidence is weak, this page says so. You can edit every number.</p>
@@ -145,8 +145,8 @@ V.market = () => {
 
 /* ---------- actions ---------- */
 Object.assign(act, {
-  ft: d => { ft = d.t; if (view === 'fit') render(); else go('fit'); },
-  fday: d => { fd = addDays(fd, +d.n); render(); },
+  ft: d => { const o = ['today', 'body', 'train', 'goal']; motion = o.indexOf(d.t) >= o.indexOf(ft) ? 'next' : 'prev'; ft = d.t; if (view === 'fit') render(); else go('fit'); },
+  fday: d => { motion = +d.n > 0 ? 'next' : 'prev'; fd = addDays(fd, +d.n); render(); },
   water: d => { setDay(S, fd, { water: Math.max(0, dayRec(S, fd).water + +d.n) }); save(); },
   foodagain: d => { const x = S.food.find(y => y.id === d.id); S.food.push({ ...x, id: uid(), date: fd }); save(); toast(`${x.name} added.`); },
   fooddel: d => edit(() => {
@@ -181,7 +181,7 @@ Object.assign(sub, {
     const cost = num(f.get('cost'), .01); if (cost) spend(() => { S.expenses.push({ id: uid(), date: fd, desc: name, amt: cost, cat: 'Eating out' }); }, 'Food and cost added.'); else save();
   },
   body: f => { const date = pastDate(f), e = date && measured(f); if (!e) return false; if (!Object.keys(e).length) { toast('Enter at least one measurement.'); return false; } edit(() => putBody(date, e), 'Measurements saved.'); },
-  lift: f => { const date = pastDate(f), reps = num(f.get('reps'), 1), sets = num(f.get('sets'), 1), kg = f.get('kg') ? num(f.get('kg')) : 0, name = f.get('name').trim(); if (!date || !name || reps === null || sets === null || kg === null) return false; const w = { id: uid(), date, type: 'strength', name, sets: Math.round(sets), reps: Math.round(reps), kg }; const pr = beats(S, w); edit(() => { S.workouts.push(w); }, pr ? '🏆 ' + pr : 'Workout saved.'); },
+  lift: f => { const date = pastDate(f), reps = num(f.get('reps'), 1), sets = num(f.get('sets'), 1), kg = f.get('kg') ? num(f.get('kg')) : 0, name = f.get('name').trim(); if (!date || !name || reps === null || sets === null || kg === null) return false; const w = { id: uid(), date, type: 'strength', name, sets: Math.round(sets), reps: Math.round(reps), kg }; const pr = beats(S, w); edit(() => { S.workouts.push(w); }, pr ? pr : 'Workout saved.'); },
   cardio: f => { const date = pastDate(f), min = num(f.get('min'), 1), name = f.get('name').trim(); if (!date || !name || min === null) return false; edit(() => { S.workouts.push({ id: uid(), date, type: 'cardio', name, min: Math.round(min), hard: !!f.get('hard') }); }, 'Workout saved.'); },
   profile: f => {
     const e = measured(f), birth = f.get('birth'), gkg = num(f.get('gkg'), .8), goalKg = f.get('goalKg') ? num(f.get('goalKg'), 20) : 0; if (!e) return false;

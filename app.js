@@ -48,7 +48,7 @@ const swapList = () => { const list = swaps.filter(c => S.days[c.day] && S.days[
 /* ---------- pieces ---------- */
 const card = (k, v, cls = '', note = '') => `<div class="card"><div class="k">${k}</div><div class="v ${cls}">${v}</div>${note ? `<div class="k">${note}</div>` : ''}</div>`;
 const empty = t => `<p class="muted card">${t}</p>`;
-const EM = { b: '🍳', l: '🐟', d: '🍲' };
+const EM = { b: 'dawn', l: 'sun', d: 'moon' }, icon = n => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const options = (list, sel) => list.map(([v, t]) => `<option value="${esc(v)}" ${String(v) === String(sel) ? 'selected' : ''}>${esc(t)}</option>`).join('');
 const nInput = (attrs, val, label, extra = '') => `<input type="number" min="0" step="any" inputmode="decimal" ${attrs} value="${val}" aria-label="${esc(label)}" ${extra}>`;
 const mealName = id => { const m = mealOf(S, id); return m ? m.name : 'No meal (skip / eat out)'; };
@@ -57,7 +57,7 @@ const noteLine = it => { const n = priceNote(it, today()); return `<small class=
 const ricePick = it => it.id !== 'rice' ? '' : `<label class="muted">Rice I buy<select data-c="ricetype" data-id="rice">${it.type ? '' : '<option value="" selected>My own price</option>'}${options(Object.entries(RICE).map(([k, l]) => [k, `${l} · ${peso(priceInfo('rice', k).price)}/kg`]), it.type)}</select></label>`;
 /** Eggs and sodium in one planned day, compared with the user's limits. */
 const dayLimits = d => { const e = dayEggs(S, d), n = dayNut(S, d); return { e, na: n.na, eggs: S.eggMax !== null && e > S.eggMax, salt: S.naMax !== null && n.na > S.naMax, more: n.naPart || S.season === null }; };
-const limitLine = d => { const x = dayLimits(d), lim = v => v === null ? '' : ` of ${v.toLocaleString('en-US')}`; return `<p class="${x.eggs || x.salt ? 'warn' : 'muted'}">🥚 ${qty(x.e)}${lim(S.eggMax)} egg${(S.eggMax ?? x.e) === 1 ? '' : 's'}${x.eggs ? ' ⚠ over' : ''} · 🧂 ${x.more ? 'at least' : 'about'} ${Math.round(x.na).toLocaleString('en-US')}${lim(S.naMax)} mg sodium${x.salt ? ' ⚠ over' : ''}${S.season === null ? '<br>Not counting salt, soy sauce or patis you add. Set that under Egg and salt limits.' : ''}</p>`; };
+const limitLine = d => { const x = dayLimits(d), lim = v => v === null ? '' : ` of ${v.toLocaleString('en-US')}`; return `<p class="${x.eggs || x.salt ? 'warn' : 'muted'}">${qty(x.e)}${lim(S.eggMax)} egg${(S.eggMax ?? x.e) === 1 ? '' : 's'}${x.eggs ? ' (over)' : ''} · ${x.more ? 'at least' : 'about'} ${Math.round(x.na).toLocaleString('en-US')}${lim(S.naMax)} mg sodium${x.salt ? ' (over)' : ''}${S.season === null ? '<br>Not counting salt, soy sauce or patis you add. Set that under Egg and salt limits.' : ''}</p>`; };
 /** Honest budget verdict: says when it only fits if prices are kind. */
 const verdict = t => t.unpriced.length ? `Can’t tell yet if this fits: no price for ${t.unpriced.join(', ')}` : t.free < 0 ? `${peso(-t.free)} over budget` : t.freeLow < 0 ? `Fits at expected prices (${peso(t.free)} left), but could be up to ${peso(-t.freeLow)} over if prices are high.` : `Fits your budget with ${peso(t.free)} left, even at the highest prices we found.`;
 const spread = t => t.hi > t.lo ? `likely ${peso(t.lo)}–${peso(t.hi)}` : '';
@@ -74,6 +74,30 @@ const NUT_FROM = { tuna: 'From a Century Tuna 155 g label, including the oil. So
 const nutInputs = (c, id, v, auto = {}) => `<div class="fgrid">${[['kcal', 'Calories'], ['p', 'Protein (g)'], ['c', 'Carbs (g)'], ['f', 'Fat (g)'], ['na', 'Sodium (mg)']].map(([k, l]) => `<label class="muted">${l}${nInput(`data-c="${c}" data-f="${k}" data-id="${id}" placeholder="${typeof auto[k] === 'number' ? round2(auto[k]) : 'unknown'}"`, typeof v[k] === 'number' ? v[k] : '', l)}</label>`).join('')}</div>`;
 
 const moreBtn = () => { const n = moreMeals().filter(m => !S.meals.some(x => x.id === m.id) && m.ing.every(g => itemOf(S, g.item))).length; return n ? `<button data-a="more">Add ${n} more easy recipe${n > 1 ? 's' : ''}</button>` : ''; };
+/** Last 7 days: calories eaten as a share of the goal, and how much of the budget is used. Days with no data stay empty. */
+const weekCard = () => {
+  const now = today(), g = goals(S, now), days = Array.from({ length: 7 }, (_, i) => addDays(now, i - 6)), W = 340, H = 168, L = 38, R = 14, T = 12, B = 26;
+  const food = days.map(x => { const f = dayFood(S, x); return g.ok && f.list.length ? f.kcal / g.kcal * 100 : null; }), cash = days.map(x => x >= S.start && S.budget > 0 ? sum(S.expenses.filter(e => e.date <= x), 'amt') / S.budget * 100 : null);
+  const top = Math.max(100, ...food, ...cash) > 100 ? Math.ceil(Math.max(...food, ...cash) / 50) * 50 : 100, x = i => L + i * (W - L - R) / 6, y = v => T + (1 - v / top) * (H - T - B);
+  const line = (a, c) => { let p = '', pen = false; a.forEach((v, i) => { if (v === null) { pen = false; return; } const mx = pen ? (x(i - 1) + x(i)) / 2 : 0; p += pen ? `C${mx} ${y(a[i - 1])} ${mx} ${y(v)} ${x(i)} ${y(v)}` : `M${x(i)} ${y(v)}`; pen = true; }); return `<path d="${p}" class="tl ${c}"/>` + a.map((v, i) => v === null ? '' : `<circle cx="${x(i)}" cy="${y(v)}" r="4" class="pt ${c}"><title>${nice(days[i])}: ${Math.round(v)}%</title></circle>`).join(''); };
+  const last = (a, t) => a[6] === null ? '' : `${Math.round(a[6])}% ${t}`, said = [last(food, 'of your calorie goal eaten'), last(cash, 'of your budget used')].filter(Boolean).join(' · ');
+  return `<section class="card chart week w7"><h3><span>${icon('chart')}Last 7 days</span></h3><div class="legend">${g.ok ? '<span><i class="ln"></i>Calories, % of goal</span>' : ''}<span><i class="ln two"></i>Budget used</span></div>
+  <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Last 7 days. Today: ${said || 'nothing recorded yet'}.">${[0, top / 2, top].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid1"/><text x="${L - 7}" y="${y(v) + 3.5}" text-anchor="end">${v}%</text>`).join('')}${days.map((d, i) => `<text x="${x(i)}" y="${H - 7}" text-anchor="middle">${nice(d).slice(0, 3)}</text>`).join('')}${line(cash, 'two')}${line(food, '')}</svg>
+  <p class="muted">${said ? 'Today: ' + said + '.' : 'Log meals and spending to fill this chart.'}${g.ok ? '' : ' Set a fitness goal to add calories.'}</p></section>`;
+};
+const goalsCard = () => {
+  const P = S.profile, kg = currentKg(S), w = [...S.body].filter(x => x.kg).sort((a, b) => a.date.localeCompare(b.date))[0], all = S.days.flatMap(d => SLOTS.filter(([k]) => d[k]).map(([k]) => d.done[k])), ate = all.filter(Boolean).length;
+  const row = (i, t, n, pct, key) => `<div class="goalrow"><span class="orb">${icon(i)}</span><div><b>${t}</b><small>${n}</small></div><b>${Math.round(pct)}%</b><div class="rail" data-bar="${key}" style="--p:${pct}"><i></i></div></div>`;
+  const way = P.goalKg && w && kg ? w.kg === P.goalKg ? 100 : clamp((w.kg - kg) / (w.kg - P.goalKg) * 100, 0, 100) : null;
+  return `<section class="card"><h3><span>${icon('trophy')}Your goals</span><button class="lnk" data-a="ft" data-t="goal">Edit →</button></h3>
+  ${way === null ? '<p class="muted">Add your weight and a goal weight to follow your progress here.</p>' : row('target', `Reach ${qty(P.goalKg)} kg`, `Now ${kg.toFixed(1)} kg, started at ${qty(w.kg)} kg`, way, 'way')}
+  ${row('bowl', 'Follow the meal plan', `${ate} of ${all.length} meals eaten`, all.length ? ate / all.length * 100 : 0, 'ate')}</section>`;
+};
+const recentCard = () => {
+  const list = [...S.expenses.map(x => [x.date, 'wallet', x.desc, `${peso(x.amt)} · ${x.cat}`]), ...S.workouts.map(x => [x.date, 'lift', x.name, x.type === 'cardio' ? `${x.min} min` : `${x.sets} × ${x.reps}${x.kg ? ` · ${qty(x.kg)} kg` : ''}`]), ...S.body.filter(x => x.kg).map(x => [x.date, 'chart', 'Weighed in', `${qty(x.kg)} kg`]), ...S.food.map(x => [x.date, 'bowl', x.name, `${Math.round(x.kcal)} kcal`])];
+  const top = list.map((x, i) => [x, i]).sort((a, b) => b[0][0].localeCompare(a[0][0]) || b[1] - a[1]).slice(0, 4).map(x => x[0]);
+  return `<section class="card"><h3><span>${icon('clock')}Recent activity</span></h3>${top.length ? top.map(([d, i, t, n]) => `<div class="goalrow"><span class="orb">${icon(i)}</span><div><b>${esc(t)}</b><small>${esc(n)}</small></div><small>${d === today() ? 'Today' : nice(d)}</small></div>`).join('') : '<p class="muted">Meals, workouts and purchases you record appear here.</p>'}</section>`;
+};
 /** Questions whose answers the budget and food log depend on. */
 const askCard = () => {
   const now = today(), sp = spoiling(S, now), p = pending(S, now), o = S.items.filter(x => x.owed > 0), t = totals(S, now);
@@ -94,8 +118,6 @@ const V = {
   dash() {
     const now = today(), ph = phase(S, now), i = ph.index, d = S.days[i], t = totals(S, now);
     const h = new Date().getHours(), hi = h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-    const pct = S.budget > 0 ? clamp(Math.round(t.left / S.budget * 100), 0, 100) : 0;
-    const stat = (ic, k, v, c = '') => `<div class="card stat ${c}"><span class="ic">${ic}</span><div><div class="v">${v}</div><div class="k">${k}</div></div></div>`;
     const alerts = [];
     if (t.unpriced.length) alerts.push(`<b>No price for ${esc(t.unpriced.join(', '))}</b>, so the totals are too low. If you already have it, add it to your pantry instead. <button data-a="nav" data-v="recipes">Add prices</button>`);
     if (t.free < 0 && !ph.ended) alerts.push(`<b>This plan goes ${peso(-t.free)} over budget</b> at the prices in the app. <button data-a="auto" data-m="cheap">Find cheaper meals</button>`);
@@ -103,30 +125,29 @@ const V = {
     if (miss.length) alerts.push(`Needed for today: <b>${miss.map(esc).join(', ')}</b> <button data-a="nav" data-v="shop">Shop</button>`);
     if (S.expenses.length && (!S.backup || dayDiff(now, S.backup) >= 7)) alerts.push(`Your data exists only on this device. <button data-a="export">Save a backup</button>`);
     const list = shopping(S, now, 0, true);
-    return `<div class="top"><div><h1>${hi}! 👋</h1><p class="muted">${nice(now)} · ${ph.before ? `Plan starts ${nice(S.start)}` : ph.ended ? 'Plan finished' : `Day ${i + 1} of ${ph.len}`}</p></div>
-    ${deferred ? '<button data-a="install">⬇ Install app</button>' : ''}</div>
+    if (deferred) alerts.push('Install the app to use it offline. <button data-a="install">Install</button>');
+    const lnk = (t, x) => `<button class="lnk" ${x}>${t} →</button>`, days = streak(S, now), used = S.budget > 0 ? clamp(t.spent / S.budget * 100, 0, 100) : 0;
+    return `<header class="top"><div><h1>${hi}!</h1><p class="muted">${nice(now)} · ${ph.before ? `Plan starts ${nice(S.start)}` : ph.ended ? 'Plan finished' : `Day ${i + 1} of ${ph.len}`}${days > 1 ? ` · ${days}-day streak` : ''}</p></div></header>
     ${ph.ended ? `<div class="card alert"><h3>Your ${ph.len}-day plan is finished</h3><p>You spent ${peso(t.spent)} of ${peso(S.budget)}.</p>${newPlanForm()}</div>` : ''}
-    ${askCard()}${alerts.map(a => `<div class="card alert">${a}</div>`).join('')}
-    <div class="grid">${stat('👛', 'Budget left', peso(t.left), t.left < 0 ? 'over' : '')}${stat('🛒', 'Still to buy' + (spread(t) ? `<br>${spread(t)}` : ''), (t.unpriced.length ? 'over ' : '≈ ') + peso(t.toBuy))}${stat('✅', 'Free after shopping', peso(t.free), t.free < 0 ? 'over' : 'g')}${stat('📅', 'Extra you can spend / day', peso(t.perDay))}</div>
-    <div class="dg dg2">
-      ${ph.ended ? '' : `<div class="card"><h3>🍴 ${ph.before ? 'First day' : "Today's meals"} <button class="lnk" data-a="goday" data-i="${i}">Edit →</button></h3><div class="tiles">
-      ${SLOTS.map(([k, l]) => { const m = mealOf(S, d[k]); return `<div class="tile ${d.done[k] ? 'done' : ''}"><span class="pill">${l}${m ? ` · ${peso(mealCost(S, m))}` : ''}</span><div class="em">${EM[k]}</div><b>${esc(mealName(d[k]))}${m ? `<small>${nutText(mealNut(S, m))}</small>` : ''}</b>
-      <label><input type="checkbox" data-c="done" data-i="${i}" data-k="${k}" ${d.done[k] ? 'checked' : ''}>${d.done[k] ? 'Eaten' : 'Mark eaten'}</label></div>`; }).join('')}</div>
-      <p class="muted">Planned: ${nutText(dayNut(S, d))} · ${peso(dayCost(S, d))}</p></div>`}
-      <div class="card"><h3>💳 Budget <button class="lnk" data-a="nav" data-v="budget">Details →</button></h3>
-      <div class="bt"><div class="ring" style="--p:${pct}"><span>${pct}%</span></div><div><div class="muted">Spent</div><b>${peso(t.spent)}</b><div class="muted">of ${peso(S.budget)}</div></div></div>
-      <button class="p wide" data-a="nav" data-v="budget">+ Add expense</button></div>
-    </div>
-    <div class="dg dg2">
-      ${fitCard()}
-      <div class="card"><h3>🛒 Buy next <button class="lnk" data-a="nav" data-v="shop">Full list →</button></h3>
-      ${list.length ? list.slice(0, 6).map(l => `<div class="pr"><span>${esc(fullName(l.item))}</span><span>${qty(l.packs * l.item.pack)} ${esc(l.item.unit)} · ${peso(l.cost)}</span></div>`).join('') : '<p class="muted">You have everything you need right now.</p>'}</div>
-    </div>`;
+    <div class="home">${fitCard()}
+    <section class="card w5"><h3><span>${icon('wallet')}Budget</span>${lnk('View details', 'data-a="nav" data-v="budget"')}</h3>
+      <div class="fig ${t.left < 0 ? 'bad' : ''}">${peso(t.left)}</div><div class="muted">Budget left of ${peso(S.budget)}</div><div class="rail" data-bar="used" style="--p:${used}"><i></i></div>
+      <div class="duo"><div><span class="orb">${icon('wallet')}</span><div><b>${peso(t.spent)}</b><small>Spent</small></div></div><div><span class="orb">${icon('basket')}</span><div><b>${t.unpriced.length ? 'over ' : '≈ '}${peso(t.toBuy)}</b><small>Still to buy</small></div></div>
+      <div><span class="orb">${icon('target')}</span><div><b class="${t.free < 0 ? 'bad' : 'ok'}">${peso(t.free)}</b><small>After shopping</small></div></div><div><span class="orb">${icon('sun')}</span><div><b>${peso(t.perDay)}</b><small>Extra a day</small></div></div></div></section>
+    ${alerts.length ? `<section class="card alert w12"><h3><span>${icon('bell')}Needs attention</span></h3>${alerts.map(a => `<div class="att"><span>${a.replace(/<button[\s\S]*$/, '')}</span>${(a.match(/<button[\s\S]*$/) || [''])[0]}</div>`).join('')}</section>` : ''}
+    ${askCard().replace(/<div class="card alert">/g, '<div class="card alert w12">')}
+    ${ph.ended ? '' : `<section class="card w7"><h3><span>${icon('bowl')}${ph.before ? 'First day' : "Today's meals"}</span>${lnk('Edit', `data-a="goday" data-i="${i}"`)}</h3>
+      ${SLOTS.map(([k, l]) => { const m = mealOf(S, d[k]); return `<label class="tile ${d.done[k] ? 'done' : ''}"><span class="orb">${icon(EM[k])}</span><div><small>${l}${m ? ` · ${peso(mealCost(S, m))}` : ''}</small><b>${esc(mealName(d[k]))}</b>${m ? `<small>${nutText(mealNut(S, m))}</small>` : ''}</div><input type="checkbox" data-c="done" data-i="${i}" data-k="${k}" aria-label="${l} eaten" ${d.done[k] ? 'checked' : ''}></label>`; }).join('')}
+      <p class="muted">Tick a meal when you’ve eaten it. Planned: ${nutText(dayNut(S, d))} · ${peso(dayCost(S, d))}</p></section>`}
+    <div class="stack w5"><section class="card"><h3><span>${icon('bolt')}Quick actions</span></h3><div class="quick"><button data-a="ft" data-t="train">${icon('lift')}Log workout</button><button data-a="nav" data-v="budget">${icon('wallet')}Add expense</button><button data-a="ft" data-t="body">${icon('chart')}Log weight</button><button data-a="ft" data-t="goal">${icon('target')}Set goal</button></div></section>
+    ${goalsCard()}</div>${weekCard()}<div class="stack w5">${recentCard()}
+    <section class="card"><h3><span>${icon('basket')}Buy next</span>${lnk('Full list', 'data-a="nav" data-v="shop"')}</h3>
+      ${list.length ? list.slice(0, 5).map(l => `<div class="pr"><span>${esc(fullName(l.item))}</span><span>${qty(l.packs * l.item.pack)} ${esc(l.item.unit)} · ${peso(l.cost)}</span></div>`).join('') : '<p class="muted">You have everything you need right now.</p>'}</section></div></div>`;
   },
   plan() {
     const rp = repeats(S, today()), now = today(), ph = phase(S, now), i = vd = clamp(vd, 0, ph.len - 1), d = S.days[i], t = totals(S, now), g = goals(S, now);
-    return `<h1>Meal Plan</h1>
-    <div class="card"><h3>✨ Plan my meals automatically</h3><p class="muted">Refills uneaten meals from today on, using your recipes, prices, pantry and remaining budget.</p>
+    return `<h1>Meals</h1>
+    <div class="card"><h3><span>${icon('bolt')}Plan my meals automatically</span></h3><p class="muted">Refills uneaten meals from today on, using your recipes, prices, pantry and remaining budget.</p>
     <div class="row"><select data-c="mode" aria-label="Priority">${options([['balanced', 'Balanced'], ['cheap', 'Lowest cost'], ['protein', 'Most protein within budget']], mode)}</select><button class="p" data-a="auto" ${ph.ended ? 'disabled' : ''}>Create plan</button></div>
     <p class="${t.free < 0 ? 'bad' : t.freeLow < 0 ? 'warn' : 'ok'}">${verdict(t)}</p>
     ${rp ? `<p class="warn">${esc(mealName(rp.id))} is planned ${rp.n} days in a row. <button data-a="auto" data-m="balanced">Mix up my meals</button></p>` : ''}${moreBtn()}
@@ -138,15 +159,15 @@ const V = {
     <p class="muted">New plans try to stay under these limits. WHO advises adults to stay under 2,000 mg of sodium. The American Heart Association says a healthy adult can include up to about one whole egg a day. The app starts at 4 because your recipes rely on eggs. That is a budget compromise, not medical advice. If you have high blood pressure, high cholesterol, diabetes, or heart or kidney disease, ask your doctor what limits to use.</p></div></details>
     <div class="nav"><button data-a="day" data-n="-1" ${i === 0 ? 'disabled' : ''}>‹ Prev</button>
     <div style="text-align:center"><b>Day ${i + 1} of ${ph.len}</b><div class="muted">${nice(addDays(S.start, i))}${ph.off === i ? ' · today' : ''}</div></div>
-    <button data-a="day" data-n="1" ${i === ph.len - 1 ? 'disabled' : ''}>Next ›</button></div>
+    <button data-a="day" data-n="1" ${i === ph.len - 1 ? 'disabled' : ''}>Next ›</button></div><div class="pane">
     ${SLOTS.map(([k, l]) => {
       const m = mealOf(S, d[k]), miss = missing(S, i, k);
       return `<div class="card meal ${d.done[k] ? 'done' : ''}"><label class="chk"><input type="checkbox" data-c="done" data-i="${i}" data-k="${k}" ${d.done[k] ? 'checked' : ''}><span class="lbl">${l}${d.done[k] ? ' · eaten' : ''}</span></label>
       <select data-c="assign" data-i="${i}" data-k="${k}" aria-label="${l} meal" ${d.done[k] ? 'disabled' : ''}>${options([...S.meals.filter(x => x.slot === k).map(x => [x.id, `${x.name} · ${peso(mealCost(S, x))} · ${nutText(mealNut(S, x))}`]), ['', 'No meal (skip / eat out)']], d[k])}</select>
       ${m ? `<p class="muted">${esc(m.desc)}</p>` : ''}${miss.length ? `<p class="warn">Not enough in pantry: ${miss.map(x => esc(x.name)).join(', ')}</p>` : ''}</div>`;
     }).join('')}
-    <p><b>${nutText(dayNut(S, d))}</b> <span class="muted">planned${g.ok ? ` · goal ${g.kcal} kcal, ${g.p} g protein` : ''} · ${peso(dayCost(S, d))} · estimates</span></p>${limitLine(d)}
-    <h2>Whole plan</h2><div class="card">${S.days.map((x, j) => `<button class="dayrow ${j === i ? 'on' : ''}" data-a="goday" data-i="${j}"><b>${j + 1}</b><span>${nice(addDays(S.start, j))}${ph.off === j ? ' · today' : ''}<small>${SLOTS.map(([k]) => (x.done[k] ? '✓ ' : '') + esc(mealOf(S, x[k]) ? mealName(x[k]) : '—')).join(' · ')}</small></span><span class="end">${dayLimits(x).eggs ? '🥚⚠ ' : ''}${dayLimits(x).salt ? '🧂⚠ ' : ''}${peso(dayCost(S, x))}<small>${Math.round(dayNut(S, x).kcal)} kcal</small></span></button>`).join('')}</div>
+    <p><b>${nutText(dayNut(S, d))}</b> <span class="muted">planned${g.ok ? ` · goal ${g.kcal} kcal, ${g.p} g protein` : ''} · ${peso(dayCost(S, d))} · estimates</span></p>${limitLine(d)}</div>
+    <h2>Whole plan</h2><div class="card">${S.days.map((x, j) => `<button class="dayrow ${j === i ? 'on' : ''}" data-a="goday" data-i="${j}"><b>${j + 1}</b><span>${nice(addDays(S.start, j))}${ph.off === j ? ' · today' : ''}<small>${SLOTS.map(([k]) => (x.done[k] ? '✓ ' : '') + esc(mealOf(S, x[k]) ? mealName(x[k]) : '—')).join(' · ')}</small></span><span class="end">${dayLimits(x).eggs ? '<i class="flag">eggs</i>' : ''}${dayLimits(x).salt ? '<i class="flag">salt</i>' : ''}${peso(dayCost(S, x))}<small>${Math.round(dayNut(S, x).kcal)} kcal</small></span></button>`).join('')}</div>
     <details data-keep="cycle"><summary>Start date & new plan</summary>
     <p class="muted">Day 1 of this plan <input type="date" data-c="start" value="${S.start}" aria-label="Plan start date"></p><h2>Start a new plan</h2>${newPlanForm()}</details>`;
   },
@@ -154,7 +175,7 @@ const V = {
     const now = today(), list = shopping(S, now, hz, true), t = totals(S, now), todo = S.extras.filter(x => !x.bought), got = S.extras.filter(x => x.bought);
     const tl = { lo: sum(list, 'lo') + sum(todo, 'cost'), hi: sum(list, 'hi') + sum(todo, 'cost') }, est = sum(list, 'cost') + sum(todo, 'cost'), later = hz ? 0 : round2(t.toBuy - est);
     return `<h1>Groceries</h1><p class="muted">Built from your meal plan, minus what's in your pantry. Enter what you really paid and tap Bought. The app records it, updates the price and recalculates everything.</p>
-    <label class="chk card"><input type="checkbox" data-c="auto" ${S.auto ? 'checked' : ''}> Stretch my budget: swap coming meals for cheaper ones if I would go over</label><label class="chk card"><input type="checkbox" data-c="fridge" ${S.fridge ? 'checked' : ''}><span>I have a fridge<small class="muted"> · foods that spoil are listed only for the days they keep</small></span></label>${swapList()}${askCard()}${t.unpriced.length ? `<div class="card alert">${verdict(t)}. The totals are too low until you add it.</div>` : ''}
+    <label class="chk card"><input type="checkbox" data-c="auto" ${S.auto ? 'checked' : ''}> Stretch my budget: swap coming meals for cheaper ones if I would go over</label><label class="chk card"><input type="checkbox" data-c="fridge" ${S.fridge ? 'checked' : ''}><span>I have a fridge<small class="muted">Foods that spoil are listed only for the days they keep</small></span></label>${swapList()}${askCard()}${t.unpriced.length ? `<div class="card alert">${verdict(t)}. The totals are too low until you add it.</div>` : ''}
     <div class="row"><select data-c="hz" aria-label="Days to shop for">${options([[0, 'Shop for the whole plan'], [1, 'Today only'], [3, 'Next 3 days'], [7, 'Next 7 days']], hz)}</select><button data-a="share">Share list</button></div>
     <div class="grid">${card('This list', '≈ ' + peso(est), '', (spread(tl) ? spread(tl) + '. ' : '') + (later > 0 ? `+ ${peso(later)} of foods that spoil, to buy on later days` : ''))}${card('Budget left', peso(t.left), t.left < est ? 'bad' : 'ok')}</div>
     <button data-a="nav" data-v="market">Mandaue market prices</button>
@@ -229,17 +250,32 @@ function paint() {
   queued = false; if (!S) return; if (pressing) { dirty = true; return; }
   dirty = false;
   const same = shown === view, act = document.activeElement, focus = same && app.contains(act) ? keyOf(act) : '', open = new Set(), typed = new Map();
+  const was = new Map(same ? meters().map(([, k, get]) => [k, get()]) : []);
   if (same) {
     app.querySelectorAll('details[open]').forEach(d => open.add(d.dataset.keep));
     app.querySelectorAll(FIELDS).forEach(f => { const was = f.tagName === 'SELECT' ? f.dataset.was : f.defaultValue; if (f.value !== was) typed.set(keyOf(f), f.value); });
   }
-  app.innerHTML = V[view](); shown = view;
+  const html = V[view](), sub = !MAIN.includes(view); if (!same && MAIN.includes(shown)) before = shown;
+  app.className = same ? motion : 'page'; motion = '';
+  app.innerHTML = (sub ? `<button class="back" data-a="nav" data-v="${before}">${icon('back')}Back</button>` : '') + html; shown = view;
+  meters().forEach(([e, k, get, set]) => glide(e, was.get(k) ?? 0, get(), set));
   app.querySelectorAll('details').forEach(d => { d.open = open.has(d.dataset.keep); });
   app.querySelectorAll(FIELDS).forEach(f => { if (f.tagName === 'SELECT') f.dataset.was = f.value; });
   app.querySelectorAll(FIELDS).forEach(f => { const v = typed.get(keyOf(f)); if (v !== undefined) f.value = v; });
   if (focus) { const el = [...app.querySelectorAll('input,select,button,summary')].find(e => keyOf(e) === focus); if (el) el.focus({ preventScroll: true }); }
+  if (popKey) { const el = [...app.querySelectorAll('input[type=checkbox]')].find(e => keyOf(e) === popKey); if (el) el.classList.add('pop'); popKey = ''; }
+  $('tabs').style.setProperty('--at', Math.max(0, MAIN.indexOf(view))); $('tabs').classList.toggle('none', !MAIN.includes(view)); $('gear').hidden = view === 'more';
   document.querySelectorAll('#tabs button[data-v]').forEach(b => { const on = b.dataset.v === view; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
 }
+/** Which way the next screen should move: 'page' for a new screen, 'next' or 'prev' inside one. */
+let motion = '', popKey = '', before = 'dash';
+const calm = matchMedia('(prefers-reduced-motion: reduce)'), MAIN = ['dash', 'plan', 'shop', 'budget', 'fit'];
+/** Let bars and rings glide from their old value to the new one. */
+function glide(el, from, to, set) {
+  if (calm.matches || Math.abs(from - to) < .5) return; const t0 = performance.now(), ms = 850; set(from);
+  const step = t => { if (!el.isConnected) return; const k = Math.min(1, Math.max(0, (t - t0) / ms)); set(from + (to - from) * (1 - (1 - k) ** 4)); if (k < 1) requestAnimationFrame(step); }; requestAnimationFrame(step);
+}
+const meters = () => [...app.querySelectorAll('[data-bar]')].map(e => [e, 'b' + e.dataset.bar, () => +e.style.getPropertyValue('--p'), v => e.style.setProperty('--p', v)]).concat([...app.querySelectorAll('progress')].map(e => [e, 'p' + e.getAttribute('aria-label'), () => e.value, v => { e.value = v; }]));
 const render = () => { if (!queued) { queued = true; setTimeout(paint, 0); } };
 window.addEventListener('mousedown', () => { pressing = true; }, true);
 const release = () => setTimeout(() => { pressing = false; if (dirty) paint(); }, 0);
@@ -252,8 +288,8 @@ const download = (text, type, name) => { const a = document.createElement('a'); 
 const go = v => { view = v; render(); window.scrollTo(0, 0); };
 const act = {
   nav: d => go(d.v),
-  day: d => { vd += +d.n; render(); },
-  goday: d => { vd = +d.i; go('plan'); },
+  day: d => { vd += +d.n; motion = +d.n > 0 ? 'next' : 'prev'; render(); },
+  goday: d => { vd = +d.i; motion = 'next'; go('plan'); },
   install: async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; render(); },
   good: d => edit(() => { itemOf(S, d.id).got = today(); }, 'OK, kept in your pantry.'),
   toss: d => spend(() => { itemOf(S, d.id).have = 0; }, 'Removed from your pantry.'),
@@ -322,7 +358,7 @@ const sub = {
   cycle: f => { const len = num(f.get('len'), 1), budget = num(f.get('budget')), start = f.get('start'); if (len === null || len > MAX_DAYS || budget === null || !isDate(start)) return false; edit(() => { newCycle(S, { start, len, budget }); vd = phase(S, today()).index; }, 'New plan started.'); }
 };
 document.addEventListener('click', e => { const a = e.target.closest('[data-a]'); if (a && act[a.dataset.a] && (S || a.dataset.a === 'retry')) act[a.dataset.a](a.dataset); });
-document.addEventListener('change', e => { const t = e.target; if (!S) return; if (t.id === 'imp') return importFile(t); if (t.dataset.c && chg[t.dataset.c]) chg[t.dataset.c](t.dataset, t); });
+document.addEventListener('change', e => { const t = e.target; if (!S) return; if (t.id === 'imp') return importFile(t); if (t.type === 'checkbox') popKey = keyOf(t); if (t.dataset.c && chg[t.dataset.c]) chg[t.dataset.c](t.dataset, t); });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target, h = sub[f.dataset.s]; if (!h || !S) return;
   if (h(new FormData(f), f.dataset) !== false) { f.reset(); f.querySelectorAll('select').forEach(s => { s.value = s.dataset.was; }); }
