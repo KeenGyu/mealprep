@@ -79,6 +79,19 @@ function adaptive(S, now, formula) {
   const now0 = P.tdee || formula, use = Math.round(clamp(tdee, now0 * .9, now0 * 1.1));
   return { tdee: Math.round(tdee), use, low: tdee < formula * .9, days: full.length, eaten: Math.round(eaten), rate };
 }
+/** The look someone wants: [id, label, protein in g per kg, lowest and highest sensible]. */
+const LOOKS = [['slim', 'Slimmer: lose weight', 1.6, 1.2, 2], ['lean', 'Lean and toned: less fat, keep muscle', 1.8, 1.6, 2.2], ['muscle', 'Muscular: build size and strength', 1.8, 1.6, 2.2], ['fit', 'Fit and healthy: stay about the same', 1.4, 1.2, 1.8]];
+/** Lose, gain or stay: the target weight decides; without one, the chosen look does. */
+const goalFor = (look, kg, goalKg) => goalKg && kg ? (Math.abs(goalKg - kg) < 1 ? 'maintain' : goalKg < kg ? 'lose' : 'gain') : look === 'slim' ? 'lose' : look === 'muscle' ? 'gain' : 'maintain';
+/** Suggested protein. Extra body fat needs little protein, so while losing weight it is based on the target weight, but never on less than a BMI of 25. */
+function suggestProtein(P, kg, cm, dir, kcal) {
+  const look = P.look || (P.goal === 'lose' ? 'slim' : P.goal === 'gain' ? 'muscle' : 'fit'), at = b => b * (cm / 100) ** 2, cut = dir < 0 && (look === 'lean' || look === 'muscle');
+  let [, , per, lo, hi] = LOOKS.find(x => x[0] === look); if (cut) { per = 2; hi = 2.4; } if (P.gkg) per = P.gkg;
+  const ref = dir < 0 ? Math.min(kg, Math.max(P.goalKg || 0, at(25))) : Math.min(kg, at(30)), most = Math.round(kcal * .35 / 4), raw = Math.round(per * ref), g = Math.min(raw, most);
+  const base = Math.abs(ref - kg) < .05 ? 'your weight now' : P.goalKg && Math.abs(ref - P.goalKg) < .05 ? 'your target weight' : dir < 0 ? 'the weight at BMI 25 for your height' : 'the weight at BMI 30 for your height';
+  const why = `${per} g for each kg, using ${ref.toFixed(1)} kg (${base}). ` + (cut ? 'It is set higher because you are losing weight and want to keep muscle.' : look === 'muscle' ? 'In studies, muscle gains levelled off at about 1.6 g per kg, so this leaves some room.' : look === 'slim' ? 'This helps protect muscle while you lose weight.' : look === 'lean' ? 'This supports muscle while you train.' : 'This suits most people who exercise.') + (raw > most ? ' Held at 35% of your calories.' : '');
+  return { g, lo: Math.min(g, Math.round(lo * ref)), hi: Math.max(g, Math.min(most, Math.round(hi * ref))), why };
+}
 /** Calorie and macro goals, or the reason none are given. */
 function goals(S, now) {
   const P = S.profile, kg = currentKg(S), cm = latest(S, 'height'), age = ageOn(P.birth, now);
@@ -94,8 +107,8 @@ function goals(S, now) {
   let kcal = tdee + dir * rate * KCAL_PER_KG / 7;
   if (kcal < floor) { kcal = floor; notes.push(`Kept at ${Math.round(floor)} kcal so the goal doesn’t get too low. Expect slower progress than you chose.`); }
   kcal = Math.round(kcal / 10) * 10;
-  const p = Math.round(P.gkg * Math.min(kg, 30 * (cm / 100) ** 2)), f = Math.round(kcal * .25 / 9);
-  return { ok: true, bmr: Math.round(bmr), formula: Math.round(formula), tdee: Math.round(tdee), kcal, p, f, c: Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4)), dir, rate: (kcal - tdee) * 7 / KCAL_PER_KG, notes };
+  const sug = suggestProtein(P, kg, cm, dir, kcal), p = P.ownP || sug.g, f = Math.round(kcal * .25 / 9);
+  return { ok: true, bmr: Math.round(bmr), formula: Math.round(formula), tdee: Math.round(tdee), kcal, p, sug, f, c: Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4)), dir, rate: (kcal - tdee) * 7 / KCAL_PER_KG, notes };
 }
 const proteinGoal = (S, now) => { const g = goals(S, now); return g.ok ? g.p : S.target; };
 /** Expected goal date at the actual recent pace, or null. */
@@ -137,4 +150,4 @@ function beats(S, w) {
 const weekCardio = (S, now) => S.workouts.filter(w => w.type === 'cardio' && w.date <= now && dayDiff(now, w.date) < 7).reduce((t, w) => t + w.min * (w.hard ? 2 : 1), 0);
 const weekStrengthDays = (S, now) => new Set(S.workouts.filter(w => w.type === 'strength' && w.date <= now && dayDiff(now, w.date) < 7).map(w => w.date)).size;
 
-if (typeof module !== 'undefined') module.exports = { FOODS, ACTIVITY, MEASURES, latest, ageOn, bmi, bmiClass, whtrClass, navyFat, trend, weeklyRate, currentKg, bmrOf, adaptive, goals, proteinGoal, goalDate, dayFood, dayRec, setDay, streak, oneRM, records, beats, weekCardio, weekStrengthDays };
+if (typeof module !== 'undefined') module.exports = { FOODS, ACTIVITY, MEASURES, latest, ageOn, bmi, bmiClass, whtrClass, navyFat, trend, weeklyRate, currentKg, bmrOf, adaptive, LOOKS, goalFor, suggestProtein, goals, proteinGoal, goalDate, dayFood, dayRec, setDay, streak, oneRM, records, beats, weekCardio, weekStrengthDays };

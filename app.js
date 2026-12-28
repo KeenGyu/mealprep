@@ -36,7 +36,7 @@ const edit = (fn, msg) => { const before = JSON.stringify(S); const m = fn() || 
 
 /** Record spending, then keep the plan within budget. Undo takes back both, in case the amount was mistyped. */
 const spend = (fn, msg) => {
-  if (!S.auto || phase(S, today()).ended) return edit(fn, msg);
+  if (!S.auto || !(S.budget > 0) || phase(S, today()).ended) return edit(fn, msg);
   const start = JSON.stringify(S), said = fn() || msg, r = stretch(S, today()), t = totals(S, today()), n = r.changed.length;
   if (n) swaps = r.changed;
   const result = n ? `${n} coming meal${n > 1 ? 's' : ''} swapped to stay within budget.` : r.fits ? '' : `Your recipes can’t fit the budget now. The closest is ${peso(r.over)} over.`;
@@ -59,13 +59,13 @@ const ricePick = it => it.id !== 'rice' ? '' : `<label class="muted">Rice I buy<
 const dayLimits = d => { const e = dayEggs(S, d), n = dayNut(S, d); return { e, na: n.na, eggs: S.eggMax !== null && e > S.eggMax, salt: S.naMax !== null && n.na > S.naMax, more: n.naPart || S.season === null }; };
 const limitLine = d => { const x = dayLimits(d), lim = v => v === null ? '' : ` of ${v.toLocaleString('en-US')}`; return `<p class="${x.eggs || x.salt ? 'warn' : 'muted'}">${qty(x.e)}${lim(S.eggMax)} egg${(S.eggMax ?? x.e) === 1 ? '' : 's'}${x.eggs ? ' (over)' : ''} · ${x.more ? 'at least' : 'about'} ${Math.round(x.na).toLocaleString('en-US')}${lim(S.naMax)} mg sodium${x.salt ? ' (over)' : ''}${S.season === null ? '<br>Not counting salt, soy sauce or patis you add. Set that under Egg and salt limits.' : ''}</p>`; };
 /** Honest budget verdict: says when it only fits if prices are kind. */
-const verdict = t => t.unpriced.length ? `Can’t tell yet if this fits: no price for ${t.unpriced.join(', ')}` : t.free < 0 ? `${peso(-t.free)} over budget` : t.freeLow < 0 ? `Fits at expected prices (${peso(t.free)} left), but could be up to ${peso(-t.freeLow)} over if prices are high.` : `Fits your budget with ${peso(t.free)} left, even at the highest prices we found.`;
+const verdict = t => t.noBudget ? `This plan costs about ${peso(t.projected)}. Set a budget to see if it fits` + (t.unpriced.length ? `. No price for ${t.unpriced.join(', ')}` : '') : t.unpriced.length ? `Can’t tell yet if this fits: no price for ${t.unpriced.join(', ')}` : t.free < 0 ? `${peso(-t.free)} over budget` : t.freeLow < 0 ? `Fits at expected prices (${peso(t.free)} left), but could be up to ${peso(-t.freeLow)} over if prices are high.` : `Fits your budget with ${peso(t.free)} left, even at the highest prices we found.`;
 const spread = t => t.hi > t.lo ? `likely ${peso(t.lo)}–${peso(t.hi)}` : '';
 const newPlanForm = () => {
   const ph = phase(S, today()), start = ph.ended ? today() : addDays(S.start, ph.len);
   return `<form data-s="cycle" class="row"><label class="muted">First day<input name="start" type="date" value="${start}" required></label>
   <label class="muted">Days<input name="len" type="number" min="1" max="${MAX_DAYS}" step="1" value="${ph.len}" required></label>
-  <label class="muted">Budget (₱)<input name="budget" type="number" min="0" step="any" value="${S.budget}" required></label>
+  <label class="muted">Budget (₱)<input name="budget" type="number" min="0" step="any" value="${S.budget || ''}" required></label>
   <button class="p">Start new plan</button></form>
   <p class="muted">Keeps your recipes, prices, pantry and meal pattern. Current spending moves to history.</p>`;
 };
@@ -74,6 +74,7 @@ const NUT_FROM = { tuna: 'From a Century Tuna 155 g label, including the oil. So
 const nutInputs = (c, id, v, auto = {}) => `<div class="fgrid">${[['kcal', 'Calories'], ['p', 'Protein (g)'], ['c', 'Carbs (g)'], ['f', 'Fat (g)'], ['na', 'Sodium (mg)']].map(([k, l]) => `<label class="muted">${l}${nInput(`data-c="${c}" data-f="${k}" data-id="${id}" placeholder="${typeof auto[k] === 'number' ? round2(auto[k]) : 'unknown'}"`, typeof v[k] === 'number' ? v[k] : '', l)}</label>`).join('')}</div>`;
 
 const moreBtn = () => { const n = moreMeals().filter(m => !S.meals.some(x => x.id === m.id) && m.ing.every(g => itemOf(S, g.item))).length; return n ? `<button data-a="more">Add ${n} more easy recipe${n > 1 ? 's' : ''}</button>` : ''; };
+const planned = () => S.days.some(d => SLOTS.some(([k]) => mealOf(S, d[k])));
 /** Last 7 days: calories eaten as a share of the goal, and how much of the budget is used. Days with no data stay empty. */
 const weekCard = () => {
   const now = today(), g = goals(S, now), days = Array.from({ length: 7 }, (_, i) => addDays(now, i - 6)), W = 340, H = 168, L = 38, R = 14, T = 12, B = 26;
@@ -131,25 +132,24 @@ const V = {
     ${ph.ended ? `<div class="card alert"><h3>Your ${ph.len}-day plan is finished</h3><p>You spent ${peso(t.spent)} of ${peso(S.budget)}.</p>${newPlanForm()}</div>` : ''}
     <div class="home">${fitCard()}
     <section class="card w5"><h3><span>${icon('wallet')}Budget</span>${lnk('View details', 'data-a="nav" data-v="budget"')}</h3>
-      <div class="fig ${t.left < 0 ? 'bad' : ''}">${peso(t.left)}</div><div class="muted">Budget left of ${peso(S.budget)}</div><div class="rail" data-bar="used" style="--p:${used}"><i></i></div>
-      <div class="duo"><div><span class="orb">${icon('wallet')}</span><div><b>${peso(t.spent)}</b><small>Spent</small></div></div><div><span class="orb">${icon('basket')}</span><div><b>${t.unpriced.length ? 'over ' : '≈ '}${peso(t.toBuy)}</b><small>Still to buy</small></div></div>
-      <div><span class="orb">${icon('target')}</span><div><b class="${t.free < 0 ? 'bad' : 'ok'}">${peso(t.free)}</b><small>After shopping</small></div></div><div><span class="orb">${icon('sun')}</span><div><b>${peso(t.perDay)}</b><small>Extra a day</small></div></div></div></section>
+      ${t.noBudget ? '<p>How much do you want to spend on this plan?</p><form data-s="setbudget" class="row"><input name="budget" type="number" min="1" step="any" inputmode="decimal" placeholder="Your budget in ₱" aria-label="Your budget" required><button class="p">Set budget</button></form>' : `<div class="fig ${t.left < 0 ? 'bad' : ''}">${peso(t.left)}</div><div class="muted">Budget left of ${peso(S.budget)}</div>`}<div class="rail" data-bar="used" style="--p:${used}"><i></i></div>
+      <div class="duo"><div><span class="orb">${icon('wallet')}</span><div><b>${peso(t.spent)}</b><small>Spent</small></div></div><div><span class="orb">${icon('basket')}</span><div><b>${t.unpriced.length ? 'over ' : t.toBuy ? '≈ ' : ''}${peso(t.toBuy)}</b><small>Still to buy</small></div></div>
+      <div><span class="orb">${icon('target')}</span><div><b class="${t.noBudget ? '' : t.free < 0 ? 'bad' : 'ok'}">${t.noBudget ? '—' : peso(t.free)}</b><small>After shopping</small></div></div><div><span class="orb">${icon('sun')}</span><div><b>${t.noBudget ? '—' : peso(t.perDay)}</b><small>Extra a day</small></div></div></div></section>
     ${alerts.length ? `<section class="card alert w12"><h3><span>${icon('bell')}Needs attention</span></h3>${alerts.map(a => `<div class="att"><span>${a.replace(/<button[\s\S]*$/, '')}</span>${(a.match(/<button[\s\S]*$/) || [''])[0]}</div>`).join('')}</section>` : ''}
     ${askCard().replace(/<div class="card alert">/g, '<div class="card alert w12">')}
     ${ph.ended ? '' : `<section class="card w7"><h3><span>${icon('bowl')}${ph.before ? 'First day' : "Today's meals"}</span>${lnk('Edit', `data-a="goday" data-i="${i}"`)}</h3>
-      ${SLOTS.map(([k, l]) => { const m = mealOf(S, d[k]); return `<label class="tile ${d.done[k] ? 'done' : ''}"><span class="orb">${icon(EM[k])}</span><div><small>${l}${m ? ` · ${peso(mealCost(S, m))}` : ''}</small><b>${esc(mealName(d[k]))}</b>${m ? `<small>${nutText(mealNut(S, m))}</small>` : ''}</div><input type="checkbox" data-c="done" data-i="${i}" data-k="${k}" aria-label="${l} eaten" ${d.done[k] ? 'checked' : ''}></label>`; }).join('')}
-      <p class="muted">Tick a meal when you’ve eaten it. Planned: ${nutText(dayNut(S, d))} · ${peso(dayCost(S, d))}</p></section>`}
+      ${!planned() ? '<p>No meals planned yet. The app can fill your plan from your recipes and budget.</p><button class="p" data-a="auto">Create my plan</button>' : SLOTS.map(([k, l]) => { const m = mealOf(S, d[k]); return `<label class="tile ${d.done[k] ? 'done' : ''}"><span class="orb">${icon(EM[k])}</span><div><small>${l}${m ? ` · ${peso(mealCost(S, m))}` : ''}</small><b>${esc(mealName(d[k]))}</b>${m ? `<small>${nutText(mealNut(S, m))}</small>` : ''}</div><input type="checkbox" data-c="done" data-i="${i}" data-k="${k}" aria-label="${l} eaten" ${d.done[k] ? 'checked' : ''} ${m ? '' : 'disabled'}></label>`; }).join('') + `<p class="muted">Tick a meal when you’ve eaten it. Planned: ${nutText(dayNut(S, d))} · ${peso(dayCost(S, d))}</p>`}</section>`}
     <div class="stack w5"><section class="card"><h3><span>${icon('bolt')}Quick actions</span></h3><div class="quick"><button data-a="ft" data-t="train">${icon('lift')}Log workout</button><button data-a="nav" data-v="budget">${icon('wallet')}Add expense</button><button data-a="ft" data-t="body">${icon('chart')}Log weight</button><button data-a="ft" data-t="goal">${icon('target')}Set goal</button></div></section>
     ${goalsCard()}</div>${weekCard()}<div class="stack w5">${recentCard()}
     <section class="card"><h3><span>${icon('basket')}Buy next</span>${lnk('Full list', 'data-a="nav" data-v="shop"')}</h3>
-      ${list.length ? list.slice(0, 5).map(l => `<div class="pr"><span>${esc(fullName(l.item))}</span><span>${qty(l.packs * l.item.pack)} ${esc(l.item.unit)} · ${peso(l.cost)}</span></div>`).join('') : '<p class="muted">You have everything you need right now.</p>'}</section></div></div>`;
+      ${list.length ? list.slice(0, 5).map(l => `<div class="pr"><span>${esc(fullName(l.item))}</span><span>${qty(l.packs * l.item.pack)} ${esc(l.item.unit)} · ${peso(l.cost)}</span></div>`).join('') : `<p class="muted">${planned() ? 'You have everything you need right now.' : 'Your shopping list appears here once you have a plan.'}</p>`}</section></div></div>`;
   },
   plan() {
     const rp = repeats(S, today()), now = today(), ph = phase(S, now), i = vd = clamp(vd, 0, ph.len - 1), d = S.days[i], t = totals(S, now), g = goals(S, now);
     return `<h1>Meals</h1>
     <div class="card"><h3><span>${icon('bolt')}Plan my meals automatically</span></h3><p class="muted">Refills uneaten meals from today on, using your recipes, prices, pantry and remaining budget.</p>
     <div class="row"><select data-c="mode" aria-label="Priority">${options([['balanced', 'Balanced'], ['cheap', 'Lowest cost'], ['protein', 'Most protein within budget']], mode)}</select><button class="p" data-a="auto" ${ph.ended ? 'disabled' : ''}>Create plan</button></div>
-    <p class="${t.free < 0 ? 'bad' : t.freeLow < 0 ? 'warn' : 'ok'}">${verdict(t)}</p>
+    ${planned() ? `<p class="${t.noBudget ? 'muted' : t.free < 0 ? 'bad' : t.freeLow < 0 ? 'warn' : 'ok'}">${verdict(t)}</p>` : t.noBudget ? '<p class="muted">Set your budget first, so the plan fits what you can spend. <button data-a="nav" data-v="budget">Set budget</button></p>' : ''}
     ${rp ? `<p class="warn">${esc(mealName(rp.id))} is planned ${rp.n} days in a row. <button data-a="auto" data-m="balanced">Mix up my meals</button></p>` : ''}${moreBtn()}
     <label class="pr"><span>Rice portion<small>100% = 115 g raw rice in most recipes</small></span><span>${nInput('data-c="rice" min="20" max="300" class="sm"', S.rice, 'Rice portion percent')} %</span></label>
     ${g.ok ? '<button data-a="fitplan">Fit plan to my fitness goal</button>' : '<button data-a="ft" data-t="goal">Set a fitness goal</button>'} <button data-a="nav" data-v="recipes">Edit recipes</button></div>
@@ -177,7 +177,7 @@ const V = {
     return `<h1>Groceries</h1><p class="muted">Built from your meal plan, minus what's in your pantry. Enter what you really paid and tap Bought. The app records it, updates the price and recalculates everything.</p>
     <label class="chk card"><input type="checkbox" data-c="auto" ${S.auto ? 'checked' : ''}> Stretch my budget: swap coming meals for cheaper ones if I would go over</label><label class="chk card"><input type="checkbox" data-c="fridge" ${S.fridge ? 'checked' : ''}><span>I have a fridge<small class="muted">Foods that spoil are listed only for the days they keep</small></span></label>${swapList()}${askCard()}${t.unpriced.length ? `<div class="card alert">${verdict(t)}. The totals are too low until you add it.</div>` : ''}
     <div class="row"><select data-c="hz" aria-label="Days to shop for">${options([[0, 'Shop for the whole plan'], [1, 'Today only'], [3, 'Next 3 days'], [7, 'Next 7 days']], hz)}</select><button data-a="share">Share list</button></div>
-    <div class="grid">${card('This list', '≈ ' + peso(est), '', (spread(tl) ? spread(tl) + '. ' : '') + (later > 0 ? `+ ${peso(later)} of foods that spoil, to buy on later days` : ''))}${card('Budget left', peso(t.left), t.left < est ? 'bad' : 'ok')}</div>
+    <div class="grid">${card('This list', '≈ ' + peso(est), '', (spread(tl) ? spread(tl) + '. ' : '') + (later > 0 ? `+ ${peso(later)} of foods that spoil, to buy on later days` : ''))}${card('Budget left', t.noBudget ? '—' : peso(t.left), t.noBudget ? '' : t.left < est ? 'bad' : 'ok', t.noBudget ? 'No budget set yet' : '')}</div>
     <button data-a="nav" data-v="market">Mandaue market prices</button>
     <h2>To buy (${list.length + todo.length})</h2>
     ${list.map(l => `<form data-s="buy" data-id="${l.item.id}" class="card buy"><div><b>${esc(fullName(l.item))}</b>${keepDays(S, l.item) ? ` <span class="pill">${keepDays(S, l.item) === 1 ? 'fresh · today only' : `for the next ${keepDays(S, l.item)} days`}</span>` : ''}<div class="muted">Need ${qty(l.need)} ${esc(l.item.unit)} · have ${qty(l.item.have)} · 1 pack = ${qty(l.item.pack)} ${esc(l.item.unit)}</div>${noteLine(l.item)}${ricePick(l.item)}</div>
@@ -191,8 +191,8 @@ const V = {
   budget() {
     const now = today(), t = totals(S, now), ph = phase(S, now), ex = [...S.expenses].sort((a, b) => b.date.localeCompare(a.date));
     return `<h1>Budget</h1>
-    <label class="muted">Budget for this ${ph.len}-day plan (₱)<br>${nInput('data-c="budget"', S.budget, 'Budget')}</label>
-    <div class="grid">${card('Spent', peso(t.spent))}${card('Left now', peso(t.left), t.left < 0 ? 'bad' : 'ok')}${card('Still to buy', '≈ ' + peso(t.toBuy), '', spread(t))}${card('Free after shopping', peso(t.free), t.free < 0 ? 'bad' : 'ok', ph.left ? `${peso(t.perDay)} a day for ${ph.left} days` : '')}</div>
+    <label class="muted">Budget for this ${ph.len}-day plan (₱)<br>${nInput('data-c="budget"', S.budget || '', 'Budget', 'placeholder="Enter your budget"')}</label>
+    <div class="grid">${card('Spent', peso(t.spent))}${card('Left now', t.noBudget ? '—' : peso(t.left), t.noBudget ? '' : t.left < 0 ? 'bad' : 'ok')}${card('Still to buy', '≈ ' + peso(t.toBuy), '', spread(t))}${card('Free after shopping', t.noBudget ? '—' : peso(t.free), t.noBudget ? '' : t.free < 0 ? 'bad' : 'ok', ph.left && !t.noBudget ? `${peso(t.perDay)} a day for ${ph.left} days` : '')}</div>
     ${t.unrec ? `<p class="warn">“Free after shopping” also sets aside ${peso(t.unrec)} for food eaten without a recorded purchase or past meals you haven’t confirmed. <button data-a="nav" data-v="dash">Answer</button></p>` : ''}${t.unpriced.length ? `<p class="warn">${esc(verdict(t))}.</p>` : ''}
     <h2>Add expense</h2><p class="muted">Items marked “Bought” in Groceries are already recorded.</p><form data-s="xadd" class="row"><input name="date" type="date" value="${now}" aria-label="Date" required><select name="cat" aria-label="Category">${options(CATS.map(c => [c, c]), 'Groceries')}</select>
     <input name="desc" placeholder="Description" aria-label="Description" required maxlength="80"><input name="amt" type="number" min="0.01" step="any" inputmode="decimal" placeholder="₱ amount" aria-label="Amount" required><button class="p">Add</button></form>
@@ -223,7 +223,7 @@ const V = {
     <form data-s="iadd" class="row"><input name="name" placeholder="Ingredient" aria-label="Ingredient" required maxlength="60"><input name="pack" type="number" min="0.01" step="any" placeholder="Pack size" aria-label="Pack size" required><input name="unit" placeholder="Unit (g, pc)" aria-label="Unit" required maxlength="20"><input name="price" type="number" min="0" step="any" placeholder="₱ per pack" aria-label="Price per pack" required><button class="p">Add</button></form>`;
   },
   more() {
-    return `<h1>Settings & data</h1><div class="card me"><label class="muted">People eating${nInput('data-c="people" max="20"', S.people, 'People eating')}</label>${goals(S, today()).ok ? '' : `<label class="muted">Daily protein goal (g), used until you set a fitness goal${nInput('data-c="target" max="500"', S.target, 'Protein goal')}</label>`}</div>
+    return `<h1>Settings & data</h1><div class="card me"><label class="muted">People eating${nInput('data-c="people" max="20"', S.people, 'People eating')}</label>${(g => g.ok ? '' : g.setup ? '<p>The app can suggest your daily protein from your weight, target weight and the look you want.</p><button data-a="ft" data-t="goal">Get my protein goal</button>' : `<label class="muted">Daily protein goal (g), if your clinician gave you one${nInput('data-c="target" max="500"', S.target || '', 'Protein goal')}</label>`)(goals(S, today()))}</div>
     <div class="row"><button data-a="nav" data-v="recipes">Recipes & prices</button><button data-a="nav" data-v="sources">About the numbers</button></div>
     <h2>Backup</h2><div class="card"><p>Your data stays on this device. ${S.backup ? 'Last backup: ' + nice(S.backup) + '.' : 'You have not made a backup yet.'}</p><div class="row"><button class="p" data-a="export">Save backup</button><button data-a="import">Restore backup</button><button data-a="csv">Expenses CSV</button></div></div>
     <h2>Other</h2><div class="row"><button data-a="nav" data-v="safe">Food safety tips</button>${deferred ? '<button data-a="install">Install app</button>' : ''}<button class="d" data-a="reset">Reset all data</button></div>`;
@@ -265,6 +265,7 @@ function paint() {
   if (focus) { const el = [...app.querySelectorAll('input,select,button,summary')].find(e => keyOf(e) === focus); if (el) el.focus({ preventScroll: true }); }
   if (popKey) { const el = [...app.querySelectorAll('input[type=checkbox]')].find(e => keyOf(e) === popKey); if (el) el.classList.add('pop'); popKey = ''; }
   $('tabs').style.setProperty('--at', Math.max(0, MAIN.indexOf(view))); $('tabs').classList.toggle('none', !MAIN.includes(view)); $('gear').hidden = view === 'more';
+  suggest();
   document.querySelectorAll('#tabs button[data-v]').forEach(b => { const on = b.dataset.v === view; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
 }
 /** Which way the next screen should move: 'page' for a new screen, 'next' or 'prev' inside one. */
@@ -319,7 +320,7 @@ const act = {
     try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast('List copied.'); } } catch (e) { if (e.name !== 'AbortError') toast('Could not share the list.'); }
   },
   import: () => $('imp').click(),
-  reset: () => { if (confirm('Erase ALL recipes, plans, groceries, expenses and history?')) edit(() => { S = defaults(today()); vd = 0; }, 'All data reset.'); },
+  reset: () => { if (confirm('Erase ALL recipes, plans, groceries, expenses and history?')) edit(() => { S = fresh(today()); vd = 0; }, 'All data reset.'); },
   retry: () => location.reload()
 };
 const setNum = (o, k, v, min = 0, max = 1e7) => { const n = num(v, min); if (n === null || n > max) { toast('Please enter a valid number.'); render(); return; } o[k] = n; save(); };
@@ -349,6 +350,7 @@ const chg = {
   limit: (d, t) => { if (!t.value) { delete S.limits[d.k]; return save(); } setNum(S.limits, d.k, t.value); }
 };
 const sub = {
+  setbudget: f => { const n = num(f.get('budget'), 1); if (n === null) return false; edit(() => { S.budget = n; }, 'Budget set.'); },
   buy: (f, d) => { const p = num(f.get('packs'), 0.01), a = num(f.get('amt')); if (p === null || a === null) return false; const it = itemOf(S, d.id), name = fullName(it), diff = round2(a - p * it.price); if (!priceOk(it, a, round2(p * it.pack))) return false; spend(() => buyItem(S, d.id, p, a, today()), `${name}: ${Math.abs(diff) < .5 ? 'paid as expected.' : `${peso(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'} than expected.`}`); },
   gadd: f => { const cost = num(f.get('cost')), name = f.get('name').trim(); if (!name || cost === null) return false; S.extras.push({ id: uid(), name, qty: f.get('qty').trim(), cost, bought: false }); save(); },
   xadd: f => { const amt = num(f.get('amt'), 0.01), desc = f.get('desc').trim(); if (!desc || amt === null || !isDate(f.get('date'))) return false; spend(() => { S.expenses.push({ id: uid(), date: f.get('date'), desc, amt, cat: f.get('cat') }); }, 'Expense added.'); },
@@ -384,9 +386,9 @@ async function load() {
   const first = !S, ok = clean(raw);
   if (raw && !ok) { try { await dbSet('recovery-' + today(), raw); } catch { /* the download below is the fallback */ } download(JSON.stringify(raw), 'application/json', 'mealprep-damaged-data.json'); }
   if (raw && ok && raw.v !== 4) { try { await dbSet('backup-v' + (raw.v || 1), raw); } catch { return toast('Could not back up your old data, so it was not upgraded.'); } }
-  S = ok || defaults(today());
+  S = ok || fresh(today()); const sample = ok && isSample(S); if (sample) emptySample(S, today());
   if (first) vd = phase(S, today()).index;
-  if (!raw || !ok || raw.v !== 4) save(); else render();
+  if (!raw || !ok || raw.v !== 4 || sample) save(); else render();
   if (raw && !ok) toast('Saved data was damaged. A copy was downloaded and a new plan was started.');
 }
 // Wait for every script (including fitui.js) before the first screen is drawn.

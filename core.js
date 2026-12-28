@@ -85,9 +85,18 @@ const defaults = now => ({
   items: starterItems(), meals: [...starterMeals(), ...moreMeals()],
   days: Array.from({ length: 14 }, (_, i) => blankDay('b1', i % 2 ? 'l2' : 'l1', i % 2 ? 'd2' : 'd1')),
   extras: [], expenses: [], history: [],
-  profile: { sex: '', birth: '', activity: 1.2, goal: 'maintain', rate: .25, goalKg: 0, gkg: 1.6, care: false, tdee: 0, tdeeOn: '', since: '' },
+  profile: { sex: '', birth: '', activity: 1.2, goal: 'maintain', rate: .25, goalKg: 0, look: '', ownP: 0, gkg: 0, care: false, tdee: 0, tdeeOn: '', since: '' },
   body: [], food: [], workouts: [], daily: []
 });
+
+/** What a new user starts with: recipes and market prices, but no budget, no planned meals and no protein target. */
+const FIRST_DAY = '2027-01-01';
+const fresh = now => ({ ...defaults(now), budget: 0, target: 0, start: now < FIRST_DAY ? FIRST_DAY : now, days: Array.from({ length: 14 }, () => blankDay()) });
+/** True if this is still the old sample plan, with nothing recorded by the user. */
+const isSample = S => S.budget === 1485 && S.days.length === 14 && ![S.expenses, S.food, S.body, S.workouts, S.daily, S.history, S.extras].some(a => a.length) && !S.profile.sex && S.items.every(x => !x.have && !x.owed)
+  && S.days.every((d, i) => !d.done.b && !d.done.l && !d.done.d && !Object.keys(d.skip).length && d.b === 'b1' && d.l === (i % 2 ? 'l2' : 'l1') && d.d === (i % 2 ? 'd2' : 'd1'));
+/** Empty the sample values but keep recipes, prices and settings. */
+const emptySample = (S, now) => { const F = fresh(now); S.budget = F.budget; S.start = F.start; S.days = F.days; if (S.target === 60) S.target = 0; return S; };
 
 /* ---------- validation: rebuilds every field, so nothing unexpected gets in ---------- */
 /* Starter values of version 2. Anything still equal to these was never edited, so it gets the researched value. */
@@ -198,7 +207,7 @@ function clean(o) {
     history: list(o.history, (h, id) => isDate(h.start) ? { id, start: h.start, len: clamp(Math.round(nn(h.len, 1)), 1, MAX_DAYS), budget: nn(h.budget), eaten: nn(h.eaten), expenses: list(h.expenses, expense) } : null),
     profile: {
       sex: pick(P.sex, ['m', 'f'], ''), birth: isDate(P.birth) ? P.birth : '', activity: pick(P.activity, [1.2, 1.375, 1.55, 1.725, 1.9], 1.2), goal: pick(P.goal, ['lose', 'maintain', 'gain'], 'maintain'),
-      rate: pick(P.rate, [.25, .5, .75, 1], .25), goalKg: inR(P.goalKg, 20, 400), gkg: inR(P.gkg, .8, 2.4) || 1.6, care: !!P.care, tdee: inR(P.tdee, 800, 8000), tdeeOn: isDate(P.tdeeOn) ? P.tdeeOn : '', since: isDate(P.since) ? P.since : ''
+      rate: pick(P.rate, [.25, .5, .75, 1], .25), goalKg: inR(P.goalKg, 20, 400), look: ['slim', 'lean', 'muscle', 'fit'].includes(P.look) ? P.look : '', ownP: inR(P.ownP, 30, 350), gkg: P.look || P.gkg === 1.6 ? 0 : inR(P.gkg, .8, 2.4), care: !!P.care, tdee: inR(P.tdee, 800, 8000), tdeeOn: isDate(P.tdeeOn) ? P.tdeeOn : '', since: isDate(P.since) ? P.since : ''
     },
     body: once(o.body).map(x => { const e = { date: x.date }; Object.entries({ kg: [20, 400], height: [90, 250], waist: [30, 250], neck: [15, 90], hip: [40, 250], chest: [40, 250], arm: [10, 90], thigh: [20, 130] }).forEach(([k, [lo, hi]]) => { const v = inR(x[k], lo, hi); if (v) e[k] = v; }); return e; }).filter(e => Object.keys(e).length > 1),
     food,
@@ -349,6 +358,8 @@ function totals(S, now) {
   const open = S.items.some(x => x.owed > 0) || pending(S, now).length > 0, all = open ? shopping(S, now, 0, false, true) : list, unrec = round2(Math.max(0, sum(all, 'cost') - sum(list, 'cost'))), hiAll = round2(sum(all, 'hi') + other);
   const unpriced = [...new Set([...all.filter(l => !(l.item.price > 0)).map(l => l.item.name), ...S.extras.filter(x => !x.bought && !(x.cost > 0)).map(x => x.name)])];
   const projected = round2(spent + toBuy + unrec), free = round2(S.budget - projected);
+  // Without a budget nothing can be over or under it.
+  if (!(S.budget > 0)) return { spent, toBuy, lo, hi, unrec, unpriced, noBudget: true, freeLow: 0, projected, free: 0, left: 0, perDay: 0 };
   return { spent, toBuy, lo, hi, unrec, unpriced, freeLow: round2(S.budget - spent - hiAll), projected, free, left: round2(S.budget - spent), perDay: ph.left ? round2(Math.max(0, free) / ph.left) : 0 };
 }
 /** Protein foods by cost, using the prices in the app. Foods that are mostly carbohydrate or fat are left out. */
@@ -369,7 +380,7 @@ function quickCost(S, now) {
 const MODES = { balanced: { cost: .15, protein: 2, bonus: 0, repeat: 1 }, cheap: { cost: 1, protein: .3, bonus: 0, repeat: .3 }, protein: { cost: .02, protein: 4, bonus: 1, repeat: .4 } };
 /** Refill uneaten meals from today on: stay in budget first, then protein, cost and variety. */
 function autoPlan(S, now, mode = 'balanced', goal = {}, rnd = Math.random) {
-  const target = goal.p || S.target, cache = new Map(S.meals.map(m => [m.id, mealNut(S, m)]));
+  const cap = S.budget > 0 ? S.budget : Infinity, target = goal.p || S.target || 60, cache = new Map(S.meals.map(m => [m.id, mealNut(S, m)]));
   const total = (d, x) => SLOTS.reduce((t, [k]) => t + ((cache.get(d[k]) || {})[x] || 0), 0);
   const ph = phase(S, now), w = MODES[mode] || MODES.balanced, open = [], opts = {};
   SLOTS.forEach(([k]) => { opts[k] = S.meals.filter(m => m.slot === k && isPriced(S, m)).map(m => m.id); });
@@ -377,7 +388,7 @@ function autoPlan(S, now, mode = 'balanced', goal = {}, rnd = Math.random) {
   if (!open.length) return { changed: 0, fits: totals(S, now).free >= 0 };
   const limits = limiter(S, now);
   const score = () => {
-    const cost = quickCost(S, now), lim = limits(); let s = Math.max(0, cost - S.budget) * 20 + cost * w.cost + (runs(S, now) + sameAllDay(S, now)) * 150 + lim.eggs * 100 + lim.na * .1;
+    const cost = quickCost(S, now), lim = limits(); let s = Math.max(0, cost - cap) * 20 + cost * w.cost + (runs(S, now) + sameAllDay(S, now)) * 150 + lim.eggs * 100 + lim.na * .1;
     for (let i = Math.max(ph.off, 0); i < ph.len; i++) { const d = S.days[i], p = total(d, 'p'); s += Math.max(0, target - p) * w.protein - p * w.bonus; if (goal.kcal) s += Math.abs(total(d, 'kcal') - goal.kcal) * .15; }
     SLOTS.forEach(([k]) => {
       const n = {};
@@ -400,7 +411,7 @@ function autoPlan(S, now, mode = 'balanced', goal = {}, rnd = Math.random) {
         S.days[i][k] = keep;
       }
     }
-    if (cur < bestScore) { bestScore = cur; best = read(); poor = runs(S, now) + sameAllDay(S, now) + limits().eggs > 0 || quickCost(S, now) > S.budget; }
+    if (cur < bestScore) { bestScore = cur; best = read(); poor = runs(S, now) + sameAllDay(S, now) + limits().eggs > 0 || quickCost(S, now) > cap; }
   }
   write(best);
   // Over budget? Look once more for the cheapest plan before giving up.
@@ -477,4 +488,4 @@ function toCSV(S) {
   return '\ufeff' + [['Date', 'Description', 'Category', 'Amount'], ...rows.map(x => [x.date, x.desc, x.cat, x.amt])].map(r => r.map(cell).join(',')).join('\r\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { SODIUM, SEASON, dayEggs, limiter, sameAllDay, quickCost, moreMeals, keepDays, spoiling, runs, repeats, pending, priceOdd, RICE, fullName, priceInfo, priceRange, priceNote, proteinValue, SLOTS, CATS, NUT, uid, sum, round2, clamp, dayDiff, mealNut, dayNut, ingOf, fitRice, planForGoal, stretch, addDays, isDate, defaults, clean, phase, shopping, missing, buyItem, buyExtra, deleteExpense, setDone, totals, byCat, autoPlan, newCycle, toCSV, mealCost, mealOf, itemOf, dayProtein };
+if (typeof module !== 'undefined') module.exports = { FIRST_DAY, fresh, isSample, emptySample, SODIUM, SEASON, dayEggs, limiter, sameAllDay, quickCost, moreMeals, keepDays, spoiling, runs, repeats, pending, priceOdd, RICE, fullName, priceInfo, priceRange, priceNote, proteinValue, SLOTS, CATS, NUT, uid, sum, round2, clamp, dayDiff, mealNut, dayNut, ingOf, fitRice, planForGoal, stretch, addDays, isDate, defaults, clean, phase, shopping, missing, buyItem, buyExtra, deleteExpense, setDone, totals, byCat, autoPlan, newCycle, toCSV, mealCost, mealOf, itemOf, dayProtein };
