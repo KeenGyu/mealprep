@@ -1,4 +1,4 @@
-const P='mealprep-',C=P+'v21',F=['./','style.css','serif.woff2','serif-ext.woff2','sans.woff2','sans-ext.woff2','athlete.webp','prices.js','core.js','need.js','fit.js','app.js','fitui.js','manifest.webmanifest','icon-192.png','icon-512.png'];
+const P='mealprep-',C=P+'v22',F=['./','style.css','serif.woff2','serif-ext.woff2','sans.woff2','sans-ext.woff2','athlete.webp','prices.js','core.js','need.js','fit.js','app.js','fitui.js','manifest.webmanifest','fitwise-192.png','fitwise-512.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(F.map(f=>new Request(f,{cache:'reload'})))).then(()=>caches.keys()).then(k=>{if(k.some(x=>x.startsWith(P)&&+x.slice(P.length+1)<21))return self.skipWaiting()})));
 // Versions before 21 cannot ask, so they update by themselves. Newer ones show a Refresh button that sends this message.
 self.addEventListener('message',e=>{if(e.data==='skip')self.skipWaiting()});

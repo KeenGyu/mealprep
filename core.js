@@ -7,7 +7,7 @@ const isPlace = id => id === 'other' || Object.hasOwn(PRICE_PLACES, id);
 const usePlace = id => { PRICE_DATA = PRICE_PLACES[id] || PRICE_PLACES.mandaue; elsewhere = id === 'other'; };
 const inCebu = () => PRICE_DATA.area === 'Metro Cebu' && !elsewhere;
 /** The newest "What's new" entry. Raise it together with NEWS in app.js. */
-const NEWS_ID = 21;
+const NEWS_ID = 22;
 const SLOTS = [['b', 'Breakfast'], ['l', 'Lunch'], ['d', 'Dinner']];
 /* The budget is only for food. */
 const CATS = ['Groceries', 'Eating out', 'Snacks and drinks', 'Other'];
