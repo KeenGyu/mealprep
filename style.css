@@ -8,7 +8,7 @@
 --metal:linear-gradient(100deg,#b88a3b 0%,#e2c078 28%,#f3dfa6 50%,#d5aa58 74%,#b58536 100%);--ok:#74cf90;--bad:#ff9c8c;--warn:#ffb884;
 --ease:cubic-bezier(.22,.8,.24,1);--spring:cubic-bezier(.3,1.5,.5,1);color-scheme:dark}
 *{box-sizing:border-box}[hidden]{display:none!important}
-html{margin:0;-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:manipulation;overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;background:var(--bg)}
+html{margin:0;-webkit-text-size-adjust:100%;text-size-adjust:100%;touch-action:pan-x pan-y;overscroll-behavior-y:none;-webkit-tap-highlight-color:transparent;background:var(--bg)}
 body{margin:0;overflow-x:hidden;color:var(--tx);font:400 16px/1.5 "Fit Sans",system-ui,sans-serif;padding-bottom:calc(104px + env(safe-area-inset-bottom))}
 /* fixed layer instead of background-attachment, which stutters while scrolling on phones */
 body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(118deg,#0000 56%,#1b5a3a55 63%,#c9a55a2e 63.15%,#17493033 63.5%,#0000 74%),radial-gradient(90% 60% at 85% -5%,#0f4229 0,#0000 70%),radial-gradient(70% 50% at 0 100%,#0a2e1d 0,#0000 70%),var(--bg)}
@@ -132,3 +132,20 @@ progress{width:100%;height:8px;margin-top:6px;appearance:none;-webkit-appearance
 
 .sugg{margin-top:16px;padding:16px;border-radius:16px;background:#031009;border:1px solid #8c7743}.sugg .fig small{display:inline;font-size:1rem}
 .fgrid .full{grid-column:1/-1}form details+.chk{margin-top:18px}
+
+/* step-by-step guide and the "do this next" card */
+.guide ol{list-style:none;margin:0 0 10px;padding:0}.guide li{display:flex;gap:14px;padding:14px 0;color:var(--mu)}.guide li+li{border-top:1px solid var(--soft)}.guide li>div{flex:1;min-width:0;padding-top:3px}.guide li.now{color:var(--tx)}.guide li.now b{font-size:1.1rem}.guide .row{margin:10px 0 0}.guide li .p{margin-top:8px}.guide .row .p{margin:0}
+.num{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;border:1px solid #2a4c39;font-weight:620}.now .num{background:var(--metal);color:var(--ink);border-color:#f0d99a}.did .num{color:var(--ok);border-color:var(--ok)}.skip{margin:0 0 0 12px;padding:12px 4px}
+.next{display:flex;flex-wrap:wrap;gap:12px 14px;align-items:center}.next>div{flex:1 1 200px;min-width:0}.next small{color:var(--gold)}.next b{font-size:1.1rem}.next p b{font-size:inherit}.next>button{flex:1 0 auto}@media(min-width:900px){.next>button{flex:0 0 auto}}
+.goalrow p{margin:.1em 0 0}
+
+/* sums and checks read top to bottom like a receipt */
+.sumrow{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:12px 0}.sumrow+.sumrow{border-top:1px solid var(--soft)}.sumrow>span{min-width:0}.sumrow>b{text-align:right;flex:none}.sumrow.total{border-top:1px solid #8c7743;font-size:1.12rem}.sumrow.short>b,.sumrow.short small{color:var(--bad)}.amt{width:124px;text-align:right}
+.mark{font-style:normal}.mark.ok{color:var(--ok)}.tip{margin-top:12px;padding:12px 14px;border-radius:14px;background:#031009;border:1px solid #4c4324;font-size:.94rem}.mname{display:block;font-size:1.08rem;margin-top:2px}.buyhead{display:flex;justify-content:space-between;gap:12px;font-size:1.08rem}.buyhead b:last-child{flex:none;color:var(--gold)}.card details .chk{margin:14px 0 0}.card details .row{margin-top:12px}
+
+#update{position:fixed;z-index:6;left:0;right:0;top:calc(12px + env(safe-area-inset-top));margin:auto;width:min(520px,calc(100vw - 24px));display:flex;gap:8px;align-items:center;padding:12px 12px 12px 18px;border:1px solid #0000;border-radius:18px;background:linear-gradient(165deg,#12402a,#072015) padding-box,linear-gradient(200deg,#f3dfa6,#7a6530 45%,#a98a48) border-box;box-shadow:0 24px 50px -12px #000}#update span{flex:1;min-width:0}#update button{flex:none}
+#news{color:var(--tx);border:1px solid #0000;border-radius:24px;padding:22px;width:min(460px,calc(100vw - 32px));max-height:82vh;overflow:auto;background:linear-gradient(165deg,#0b2c1c,#03120b 80%) padding-box,linear-gradient(215deg,#e2c078,#2f5a42 40%,#a98a48) border-box;box-shadow:0 30px 70px #000}#news h2{margin:0 0 .4em;font-size:1.5rem}#news::backdrop{background:#010805d9}#news li::marker{color:var(--gold)}
+@media(prefers-reduced-motion:no-preference){#news[open],#update:not([hidden]){animation:lift .5s var(--ease)}}
+form[data-s=place] select{flex:1 1 100%}form[data-s=place] button{flex:1}
+
+.need{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}.need .fig{font-size:2.1rem}.tip button{margin-top:8px}

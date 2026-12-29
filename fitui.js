@@ -73,14 +73,16 @@ const F = {
   body() {
     const now = today(), kg = currentKg(S), cm = latest(S, 'height'), P = S.profile, age = ageOn(P.birth, now), adult = age === null || age >= 18, w = latest(S, 'waist'), b = bmi(kg, cm), wk = weeklyRate(S.body, now);
     const fat = adult ? navyFat(P.sex, cm, w, latest(S, 'neck'), latest(S, 'hip')) : null, eta = goalDate(S, now), all = byDate(S.body), first = all.find(x => x.kg);
-    const change = MEASURES.filter(([k]) => all.filter(x => x[k]).length > 1).map(([k, l, u]) => { const v = all.filter(x => x[k]); return [l, v[0][k], v[v.length - 1][k], u]; });
-    return `<h2>Log measurements</h2><form data-s="body" class="card"><div class="fgrid"><label class="muted">Date<input name="date" type="date" value="${now}" max="${now}" required></label>${MEASURES.map(([k, l, u, lo, hi]) => `<label class="muted">${l} (${u})<input name="${k}" type="number" min="${lo}" max="${hi}" step="any" inputmode="decimal"></label>`).join('')}</div>
-    <button class="p wide">Save</button><p class="muted">Fill in only what you measured. Weigh at the same time of day, at least 3 times a week. Daily jumps are mostly water, so follow the trend.</p></form>
+    const change = MEASURES.filter(([k]) => (S.tape || k === 'kg' || k === 'height') && all.filter(x => x[k]).length > 1).map(([k, l, u]) => { const v = all.filter(x => x[k]); return [l, v[0][k], v[v.length - 1][k], u]; });
+    // Weight is all that is needed. Height is asked once (or while still growing); tape measurements only if turned on.
+    const ask = MEASURES.filter(([k]) => k === 'kg' || (k === 'height' ? !cm || !adult : S.tape));
+    return `<h2>${S.tape ? 'Log measurements' : 'Log your weight'}</h2><form data-s="body" class="card"><div class="fgrid"><label class="muted">Date<input name="date" type="date" value="${now}" max="${now}" required></label>${ask.map(([k, l, u, lo, hi]) => `<label class="muted">${l} (${u})<input name="${k}" type="number" min="${lo}" max="${hi}" step="any" inputmode="decimal" ${k === 'kg' && !S.tape ? 'required' : ''}></label>`).join('')}</div>
+    <button class="p wide">Save</button><p class="muted">${S.tape ? 'Fill in only what you measured. ' : ''}Weigh at the same time of day, at least 3 times a week. Daily jumps are mostly water, so follow the trend.</p></form>
     <div class="grid">${card('Weight trend', kg ? r1(kg) + ' kg' : '—', '', first && all.filter(x => x.kg).length > 1 ? signed(kg - first.kg, 'kg since you started') : '')}
     ${card('Pace', wk === null ? '—' : signed(wk, 'kg'), '', wk === null ? 'needs 4 weigh-ins over 2 weeks' : 'per week, last 4 weeks')}
     ${card('BMI', b ? r1(b) : '—', '', !b ? 'needs weight and height' : adult ? 'WHO: ' + bmiClass(b) + (b >= 27.5 ? '. High risk for many Asian adults' : b >= 23 ? '. Raised risk for many Asian adults' : '') : 'adult ranges do not apply under 18')}
-    ${card('Waist ÷ height', w && cm ? (w / cm).toFixed(2) : '—', '', w && cm ? (adult ? whtrClass(w / cm) : '') : 'needs waist and height')}
-    ${card('Body fat', fat ? '≈ ' + r0(fat) + '%' : '—', '', fat ? 'rough tape-measure estimate' : `needs sex, height, waist, neck${P.sex === 'f' ? ', hips' : ''}`)}
+    ${!S.tape ? '' : card('Waist ÷ height', w && cm ? (w / cm).toFixed(2) : '—', '', w && cm ? (adult ? whtrClass(w / cm) : '') : 'needs waist and height')}
+    ${!S.tape ? '' : card('Body fat', fat ? '≈ ' + r0(fat) + '%' : '—', '', fat ? 'rough tape-measure estimate' : `needs sex, height, waist, neck${P.sex === 'f' ? ', hips' : ''}`)}
     ${card('Goal date', eta ? nice(eta) + ', ' + eta.slice(0, 4) : '—', '', eta ? 'if your recent pace continues' : 'needs a goal weight and a pace toward it')}</div>
     ${b && adult ? '<p class="muted">For many Asian adults, health risk starts to rise from a BMI of 23 and is high from 27.5. BMI can’t tell muscle from fat.</p>' : ''}
     <h2>Weight</h2><div class="row"><select data-c="range" aria-label="Chart period">${options([[30, 'Last 30 days'], [90, 'Last 90 days'], [365, 'Last year'], [0, 'All time']], range)}</select></div>${weightChart()}
@@ -111,7 +113,7 @@ const F = {
     ${g.ok ? `<div class="grid">${card('Daily calories', '≈ ' + r0(g.kcal), '', 'kcal, estimate')}${card('Protein', g.p + ' g', '', P.ownP ? `your number; suggested ${g.sug.g} g` : 'suggested for you')}${card('Carbs', g.c + ' g')}${card('Fat', g.f + ' g')}</div>
     ${g.notes.map(n => `<div class="card alert">${esc(n)}</div>`).join('')}
     <div class="card"><h3>How this was worked out</h3><div class="pr"><span>Energy used at rest</span><span>${r0(g.bmr)} kcal</span></div><div class="pr"><span>${P.tdee ? 'Daily use, from your own logs' : 'Daily use, with activity'}</span><span>${r0(g.tdee)} kcal${P.tdee ? '' : `<small>could be about ${r0(g.tdee * .9)}–${r0(g.tdee * 1.1)}</small>`}</span></div><div class="pr"><span>Expected change</span><span>${signed(g.rate, 'kg a week').replace(r1(Math.abs(g.rate)), Math.abs(g.rate).toFixed(2))}</span></div>
-    <p class="muted">This is an estimate, not a measurement or medical advice. In studies, the resting-energy formula was within 10% for about 7 to 8 in 10 people, and the activity level adds more uncertainty. We found no test of it on healthy Filipino adults. Trust your weight trend after 2–3 weeks over this number.</p><button data-a="fitplan">Fit my meal plan to this goal</button></div>
+    <p class="muted">This is an estimate, not a measurement or medical advice. In studies, the resting-energy formula was within 10% for about 7 to 8 in 10 people, and the activity level adds more uncertainty. We found no test of it on healthy Filipino adults. Trust your weight trend after 2–3 weeks over this number.</p><button data-a="fitplan">Make a meal plan for this goal</button></div>
     <div class="card"><h3>Your real daily calorie use</h3>${a.tdee ? `<p>From ${a.days} fully logged days: about <b>${r0(a.tdee)} kcal</b> a day, give or take a few hundred. You ate about ${r0(a.eaten)} kcal while your weight changed ${signed(a.rate, 'kg a week')}.</p>${a.low ? '<p class="warn">This is well below the formula. The usual reason is food that wasn’t logged, not a slow metabolism. Check your log first.</p>' : ''}${a.use !== a.tdee ? '<p class="muted">To be safe, the goal moves by at most 10% at a time.</p>' : ''}<button class="p" data-a="usetdee" data-n="${a.use}" data-low="${a.low ? 1 : ''}">Use ${r0(a.use)} kcal</button>` : `<p class="muted">After about 3–4 weeks of logging, the app can work this out from your food and weight. ${esc(a.why)}</p>`}${P.tdee ? ' <button data-a="usetdee" data-n="0">Go back to the formula</button>' : ''}</div>` : `<div class="card alert">${esc(g.why)}</div>`}`;
   }
 };
@@ -120,20 +122,29 @@ function suggest() {
   const box = $('sugg'), form = box && box.closest('form'); if (!box) return;
   const v = n => form.elements[n].value, now = today(), height = +v('height') || latest(S, 'height'), typed = +v('kg'), kg = typed || currentKg(S), goalKg = +v('goalKg') || 0, look = v('look'), care = form.elements.care.checked;
   const range = height >= 90 && height <= 250 ? `<p class="muted">Healthy weight for your height: about ${r0(18.5 * (height / 100) ** 2)}–${r0(24.9 * (height / 100) ** 2)} kg (BMI 18.5–24.9). For Asian adults, health risks can start rising from ${r0(23 * (height / 100) ** 2)} kg (BMI 23).</p>` : '';
-  if (!look || !kg || !height || !v('sex') || !isDate(v('birth'))) { box.innerHTML = '<b>Suggested protein</b><p class="muted">Fill in the boxes above and choose the look you want. The app will work out your protein.</p>' + range; return; }
+  if (!look || !kg || !height || !v('sex') || !isDate(v('birth'))) { box.innerHTML = '<b>What you need each day</b><p class="muted">Fill in the boxes above and choose the look you want. The app will work out your calories and protein.</p>' + range; return; }
   const goal = goalFor(look, kg, goalKg), D = { ...S, body: [{ date: now, kg, height }], profile: { ...S.profile, sex: v('sex'), birth: v('birth'), activity: +v('activity'), rate: +v('rate'), goalKg, look, goal, care, gkg: 0, ownP: 0 } }, g = goals(D, now);
-  box.innerHTML = !g.ok ? `<p>${esc(g.why)}</p>` : `<span class="muted">Suggested protein</span><div class="fig">${g.sug.g} g <small>a day</small></div><p>A sensible range is ${g.sug.lo}–${g.sug.hi} g. ${g.dir < 0 ? 'Goal: lose weight' : g.dir > 0 ? 'Goal: gain weight' : 'Goal: stay about the same weight'}, about ${r0(g.kcal)} kcal a day.</p><p class="muted">${esc(g.sug.why)}${look === 'muscle' || look === 'lean' ? ' Protein alone doesn’t build muscle: do strength training at least twice a week.' : ''}</p>${g.notes.map(n => `<p class="warn">${esc(n)}</p>`).join('')}${range}<p class="muted">If you have kidney disease, ask your doctor before eating more protein.</p>`;
+  box.innerHTML = !g.ok ? `<p>${esc(g.why)}</p>` : `<b>What you need each day</b><div class="need"><div><div class="fig">${r0(g.kcal)}</div><small>kcal</small></div><div><div class="fig">${g.sug.g} g</div><small>protein</small></div></div><p>${g.dir < 0 ? 'To lose weight' : g.dir > 0 ? 'To gain weight' : 'To stay about the same weight'}: your body uses about ${r0(g.tdee)} kcal a day, so eat ${Math.abs(g.kcal - g.tdee) < 30 ? 'about the same' : `about ${r0(Math.abs(g.kcal - g.tdee))} ${g.kcal < g.tdee ? 'less' : 'more'}`}.</p><p class="muted">Both are estimates. A sensible protein range is ${g.sug.lo}–${g.sug.hi} g.</p><p class="muted">${esc(g.sug.why)}${look === 'muscle' || look === 'lean' ? ' Protein alone doesn’t build muscle: do strength training at least twice a week.' : ''}</p>${g.notes.map(n => `<p class="warn">${esc(n)}</p>`).join('')}${range}<p class="muted">If you have kidney disease, ask your doctor before eating more protein.</p>`;
 }
 document.addEventListener('input', e => { if (S && e.target.closest('form[data-s=profile]')) suggest(); });
+let planning = false;
+V.help = () => {
+  const row = (i, t, x) => `<div class="goalrow"><span class="orb">${icon(i)}</span><div><b>${t}</b><p class="muted">${x}</p></div></div>`;
+  return `<h1>How to use the app</h1><p class="muted">You only need the first two lists. Everything else is optional.</p>
+  <h2>Every day</h2><div class="card">${row('bowl', 'Tick what you ate', 'On Home, tick each planned meal after eating it. Calories, protein and pantry update by themselves.')}${row('lift', 'Ate something else?', 'Go to Fitness, then Today, and add it under Food.')}${row('wallet', 'Bought other food?', 'Go to Budget and add it. The budget is only for food.')}</div>
+  <h2>When you shop</h2><div class="card">${row('basket', 'Follow the list', 'Open Groceries. For each item, enter what you really paid, then tap Bought. This records the expense, so don’t add it again in Budget.')}${row('target', 'Paid more than expected?', 'If you’d go over budget, the app swaps some coming meals for cheaper ones. You can turn this off in Groceries.')}</div>
+  <h2>Once a week</h2><div class="card">${row('chart', 'Weigh yourself', 'Go to Fitness, then Body. Look at the trend, not one day.')}${row('clock', 'Save a backup', 'Go to Settings, then Save backup. Your data is only on this device.')}</div>
+  <h2>What each tab is for</h2><div class="card">${row('home', 'Home', 'What to do next, today’s meals and your progress.')}${row('bowl', 'Meals', 'Your meals for each day. Change any of them.')}${row('basket', 'Groceries', 'What to buy and what it should cost.')}${row('wallet', 'Budget', 'What you’ve spent and what’s left.')}${row('lift', 'Fitness', 'Food, weight, workouts and goals.')}</div>`;
+};
 V.fit = () => `<h1>Fitness</h1><div class="seg">${[['today', 'Today'], ['body', 'Body'], ['train', 'Training'], ['goal', 'Goals']].map(([k, l]) => `<button data-a="ft" data-t="${k}" class="${ft === k ? 'on' : ''}" aria-pressed="${ft === k}">${l}</button>`).join('')}</div><div class="pane">${F[ft]()}</div>`;
 V.sources = () => {
   const link = (u, t) => `<li><a href="${u}" target="_blank" rel="noopener">${t}</a></li>`;
   return `<h1>About the numbers</h1><p class="muted">Researched December 28, 2026. Where the evidence is weak, this page says so. You can edit every number.</p>
-  <h2>Prices (Mandaue)</h2><div class="card"><p>✓ <b>Market prices</b> come straight from the Department of Agriculture’s report for Mandaue’s public markets, dated ${nice(PRICE_DATA.asOf)}, ${PRICE_DATA.asOf.slice(0, 4)}. The low and high also cover nearby Metro Cebu markets.</p>
+  <h2>Prices</h2><div class="card"><p>✓ <b>Market prices</b> come straight from the Department of Agriculture’s report for public markets in ${esc(PRICE_DATA.name)}, dated ${nice(PRICE_DATA.asOf)}, ${PRICE_DATA.asOf.slice(0, 4)}. ${PRICE_DATA.area === 'Metro Cebu' ? 'The low and high also cover nearby Metro Cebu markets.' : 'The price is the middle one across the area’s markets, so your own market may differ.'} A place is offered only if it has a recent price for every basic ingredient.${elsewhere ? ' Your place isn’t listed, so these are only a starting point.' : ''}</p>
   <p>⚠ <b>Weaker prices:</b> chicken breast, tokwa, canned tuna and canned sardines are not in that report. They are estimates from store listings, some without a date. Enter what you really pay.</p>
-  <p><b>Ivory rice</b> at ₱60/kg is the price you reported in Mandaue. It matches the DA’s price there for local premium rice.</p>
-  <ul class="s">${link('http://www.bantaypresyo.da.gov.ph/', 'DA Bantay Presyo, Region VII: eggs, rice, monggo, vegetables, oil')}${link('https://xemco-cebu.com/product/century-tuna-155g/', 'Xemco Cebu: canned tuna ₱35, sardines ₱21')}${link('https://cebumyxxmarket.com/product/century-tuna-flakes-in-vegetable-oil-155g-canned-goods-48s/', 'Myxx Cebu: tuna ₱2,304 for 48 cans (₱48 each)')}${link('https://www.sunstar.com.ph/davao/business/davao-city-chicken-prices-fall-as-holiday-rush-ends', 'SunStar Davao, January 2026: boneless breast ₱387/kg')}${link('https://pickaroo.com/zagana2/products/zagana-dheng-vegetables-and-frozen-meats-pembo-market/product-detail/540384/1743-tokwa-per-piece-2', 'Tokwa listing, not in Cebu: ₱8 a piece')}</ul>
-  <button data-a="nav" data-v="market">See Mandaue market prices</button></div>
+  <p><b>Ivory rice</b> at ₱60/kg is what a shopper reported in Mandaue. Outside Metro Cebu the app uses the price of local premium rice instead. It matches the DA’s price there for local premium rice.</p>
+  <ul class="s">${link('http://www.bantaypresyo.da.gov.ph/', 'DA Bantay Presyo: eggs, rice, monggo, vegetables, oil')}${link('https://xemco-cebu.com/product/century-tuna-155g/', 'Xemco Cebu: canned tuna ₱35, sardines ₱21')}${link('https://cebumyxxmarket.com/product/century-tuna-flakes-in-vegetable-oil-155g-canned-goods-48s/', 'Myxx Cebu: tuna ₱2,304 for 48 cans (₱48 each)')}${link('https://www.sunstar.com.ph/davao/business/davao-city-chicken-prices-fall-as-holiday-rush-ends', 'SunStar Davao, January 2026: boneless breast ₱387/kg')}${link('https://pickaroo.com/zagana2/products/zagana-dheng-vegetables-and-frozen-meats-pembo-market/product-detail/540384/1743-tokwa-per-piece-2', 'Tokwa listing, not in Cebu: ₱8 a piece')}</ul>
+  <button data-a="nav" data-v="market">See market prices</button></div>
   <h2>Nutrition</h2><div class="card"><ul class="s">${link('https://fdc.nal.usda.gov/', 'USDA FoodData Central (SR Legacy): raw ingredients and the food list')}${link('https://i.fnri.dost.gov.ph/fct/library', 'DOST-FNRI Philippine Food Composition Table: tokwa, per 100 g')}${link('https://www.ajinomoto.com.ph/ajinomoto-static/tokwat-baboy', 'Tokwa piece weight: a recipe listing 5 pieces as 412 g (weak evidence)')}${link('https://phroots.com/products/century-tuna-flakes-in-oil-50x155g', 'Century Tuna Flakes in Oil, 155 g: whole can with oil')}${link('https://world.openfoodfacts.org/product/0072810292517/sardines-in-tomato-sauce-ligo', 'Ligo sardines in tomato sauce, 155 g: whole can with sauce')}</ul>
   <p class="muted">Brands differ, so check your can and update the values under Recipes. Draining the oil from tuna lowers its calories. Rice is weighed raw; 100 g raw makes roughly 280 g cooked.</p></div>
   <h2>Eggs and sodium</h2><div class="card"><p>Sodium for plain foods is from USDA. Canned fish is the biggest source: about 1,690 mg in a can of Ligo sardines with its sauce. For canned tuna in oil, listings disagree, from about 590 to 1,050 mg a can, and the app uses 930. No tokwa figure was found in the Philippine table, so it uses USDA firm tofu.</p><p class="warn">Salt, soy sauce and patis you add can be more than everything else in a meal. Set your usual amount under Meal Plan.</p><ul class="s">${link('https://www.who.int/news-room/fact-sheets/detail/salt-reduction', 'WHO: under 2,000 mg of sodium a day for adults')}${link('https://professional.heart.org/en/science-news/dietary-cholesterol-and-cardiovascular-risk/top-things-to-know', 'American Heart Association: eggs and cholesterol')}${link('https://tools.myfooddata.com/nutrition-facts/2183050/wt1', 'Ligo sardines, 155 g: sodium')}${link('https://www.carrefouruae.com/mafuae/en/canned/century-tuna-flakes-in-oil-155gr/p/643325', 'Century Tuna in oil: 380 mg per 100 g')}${link('https://world.openfoodfacts.org/product/0748485100951/century-tuna-flakes-in-oil', 'Century Tuna in oil: about 680 mg per 100 g')}</ul></div>
@@ -144,13 +155,13 @@ V.sources = () => {
 
 V.market = () => {
   const old = dayDiff(today(), PRICE_DATA.asOf), groups = [['Rice', ['rice', 'ricep', 'ricei']], ['Protein', ['egg', 'eggs', 'eggl', 'mong', 'chicken', 'kasim', 'liempo']], ['Vegetables', ['sayote', 'cabbage', 'tomato', 'squash', 'eggplant', 'sitaw', 'ampalaya', 'pechay', 'potato', 'carrot']], ['Spices and others', ['onion', 'onionr', 'garlic', 'ginger', 'oil', 'oils', 'sugar']]];
-  return `<h1>Mandaue market prices</h1><p class="muted">Middle price across Mandaue’s public markets, from the Department of Agriculture’s report dated ${nice(PRICE_DATA.asOf)}, ${PRICE_DATA.asOf.slice(0, 4)}. The range covers Metro Cebu markets.</p>
+  return `<h1>Market prices</h1><p class="muted">${esc(PRICE_DATA.name)}${elsewhere ? ' (your place isn’t listed)' : ''}: middle price across its public markets, from the Department of Agriculture’s report dated ${nice(PRICE_DATA.asOf)}, ${PRICE_DATA.asOf.slice(0, 4)}. The range covers ${PRICE_DATA.area === 'Metro Cebu' ? 'Metro Cebu' : 'all the area’s'} markets.</p>
   ${old > 30 ? `<div class="card alert">This report is ${old} days old. Prices have probably changed.</div>` : ''}
-  <p class="muted">Rice brands differ. Ivory is ₱60/kg at the price you gave. Choose the rice you buy in Groceries or Recipes.</p>
-  ${groups.map(([t, keys]) => `<h2>${t}</h2><div class="card">${keys.filter(k => PRICE_DATA.items[k]).map(k => { const x = PRICE_DATA.items[k]; return `<div class="pr"><span>${esc(x.name)}<small>${x.here ? `${x.here} Mandaue market${x.here > 1 ? 's' : ''}` : 'nearby markets only'}</small></span><span><b>${peso(x.price)}</b> / ${x.unit}<small>${x.lo === x.hi ? 'same everywhere' : `${peso(x.lo)}–${peso(x.hi)}`}</small></span></div>`; }).join('')}</div>`).join('')}
-  <h2>₱20 rice</h2><div class="card"><p>The government sells ₱20/kg rice to certain groups. The DA lists senior citizens, persons with disabilities, solo parents, 4Ps members, and registered farmers and fishers. It is not open to everyone.</p>
+  <p class="muted">Rice brands differ. Choose the rice you buy in Groceries or Recipes.</p>
+  ${groups.map(([t, keys]) => `<h2>${t}</h2><div class="card">${keys.filter(k => PRICE_DATA.items[k]).map(k => { const x = PRICE_DATA.items[k]; return `<div class="pr"><span>${esc(x.name)}<small>${x.here ? `${x.here} market${x.here > 1 ? 's' : ''}` : 'nearby markets only'}</small></span><span><b>${peso(x.price)}</b> / ${x.unit}<small>${x.lo === x.hi ? 'same everywhere' : `${peso(x.lo)}–${peso(x.hi)}`}</small></span></div>`; }).join('')}</div>`).join('')}
+  ${inCebu() ? `<h2>₱20 rice</h2><div class="card"><p>The government sells ₱20/kg rice to certain groups. The DA lists senior citizens, persons with disabilities, solo parents, 4Ps members, and registered farmers and fishers. It is not open to everyone.</p>
   <p>As of December 10, 2026, it was sold at the DA-7 compound on M. Velez St., Guadalupe, Cebu City, up to 30 kg per person. Bring your ID.</p><p class="warn">A ₱20 stall opened at Mandaue City Public Market in March 2026. We could not confirm it is still open, so ask before you go.</p>
-  <p><a href="https://cebudailynews.inquirer.net/792712/cebu-city-p20-rice-now-available-buyers-can-get-up-to-30-kilos" target="_blank" rel="noopener">Cebu Daily News, December 2026</a> · <a href="https://pia.gov.ph/features/promise-fulfilled-p20-rice-reaches-mandaues-most-vulnerable-residents/" target="_blank" rel="noopener">PIA on the Mandaue stall</a></p></div>
+  <p><a href="https://cebudailynews.inquirer.net/792712/cebu-city-p20-rice-now-available-buyers-can-get-up-to-30-kilos" target="_blank" rel="noopener">Cebu Daily News, December 2026</a> · <a href="https://pia.gov.ph/features/promise-fulfilled-p20-rice-reaches-mandaues-most-vulnerable-residents/" target="_blank" rel="noopener">PIA on the Mandaue stall</a></p></div>` : ''}
   <p class="muted">These prices are saved in the app and do not update by themselves.</p>`;
 };
 
@@ -169,14 +180,25 @@ Object.assign(act, {
   wdel: d => edit(() => { S.workouts = S.workouts.filter(x => x.id !== d.id); }, 'Workout deleted.'),
   usetdee: d => { if (d.low && !confirm('This would lower your calorie goal. Are you sure you logged everything you ate, including oil, drinks and snacks?')) return; edit(() => { S.profile.tdee = +d.n; S.profile.tdeeOn = +d.n ? today() : ''; }, 'Calorie goal updated.'); },
   fitplan: () => {
-    const g = goals(S, today()); if (!g.ok) return; if (phase(S, today()).ended) return toast('Start a new plan first.');
-    edit(() => {
-      const best = proteinValue(S).slice(0, 2).map(v => v.item.name), r = planForGoal(S, today(), mode, { p: g.p, kcal: g.kcal });
-      return `Planned about ${r0(r.kcal)} kcal and ${r0(r.p)} g protein a day. ${verdict(totals(S, today()))}${r.p < g.p * .9 ? ` That is below your ${g.p} g protein goal.${best.length ? ` Cheapest way to add more: ${best.join(' or ').toLowerCase()}.` : ''}` : ''}`;
-    });
+    const g = goals(S, today()); if (!g.ok || planning) return; if (phase(S, today()).ended) return toast('Start a new plan first.');
+    const now = today(), goal = { p: g.p, kcal: g.kcal }, was = JSON.stringify(S); let w = null;
+    const done = val => {
+      if (!planning) return; planning = false; if (w) w.terminate();
+      if (JSON.stringify(S) !== was) return toast('Something changed while choosing. Tap again to plan.');
+      edit(() => {
+        if (val) { S.days = val.days; S.rice = val.rice; } else planForGoal(S, now, mode, goal);
+        const ph = phase(S, now), n = S.days.slice(clamp(ph.off, 0, ph.len)).map(d => dayNut(S, d)), avg = k => n.length ? sum(n, k) / n.length : 0, [hit, all] = proteinDays(S, now, g.p);
+        return `Planned about ${r0(avg('kcal'))} kcal and ${r0(avg('p'))} g protein a day. Close to or above your protein goal on ${hit} of ${all} days. ${verdict(totals(S, now))}`;
+      });
+    };
+    planning = true; toast('Choosing your meals…');
+    // Without background help, choose here after the message has shown.
+    const here = () => setTimeout(() => done(null), 80);
+    try { w = new Worker('need.js'); w.onmessage = e => e.data.val ? done(e.data.val) : here(); w.onerror = here; w.postMessage({ S: JSON.parse(was), now, goal, mode }); } catch { here(); }
   }
 });
 Object.assign(chg, {
+  tape: (d, t) => { S.tape = t.checked; save(); },
   range: (d, t) => { range = +t.value; render(); },
   complete: (d, t) => { setDay(S, fd, { complete: t.checked }); save(); },
   dayf: (d, t) => { const n = t.value ? num(t.value) : 0; if (n === null || n > (d.f === 'sleep' ? 24 : 200000)) { toast('Please enter a valid number.'); return render(); } setDay(S, fd, { [d.f]: d.f === 'steps' ? Math.round(n) : n }); save(); }
@@ -199,6 +221,7 @@ Object.assign(sub, {
     if (!isDate(birth) || birth > today() || ageOn(birth, today()) > 110) { toast('Please check your birth date.'); return false; } if (ownP === null || ownP > 350 || goalKg === null || !look) return false; const goal = goalFor(look, e.kg || currentKg(S), goalKg);
     if (e.height === latest(S, 'height')) delete e.height;
     edit(() => { const P = S.profile, activity = +f.get('activity'); if (activity !== P.activity) { P.tdee = 0; P.tdeeOn = ''; } if (!P.since || P.goal !== goal || P.rate !== +f.get('rate')) P.since = today(); Object.assign(P, { sex: f.get('sex'), birth, activity, goal, look, rate: +f.get('rate'), goalKg, ownP, gkg: 0, care: !!f.get('care') }); if (Object.keys(e).length) putBody(today(), e); }, 'Goals saved.');
+    if (!planned() && !phase(S, today()).ended) go('dash');
   }
 });
 document.addEventListener('input', e => {

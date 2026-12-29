@@ -1,8 +1,16 @@
 'use strict';
 /* Pure planning and budget logic. No DOM and no storage, so it can be tested with Node. */
-if (typeof module !== 'undefined') globalThis.PRICE_DATA = require('./prices.js');
+if (typeof module !== 'undefined') globalThis.PRICE_PLACES = require('./prices.js');
+/* Market prices of the chosen place. 'other' means a place without its own report: Mandaue's prices are only a starting point there. */
+let PRICE_DATA = PRICE_PLACES.mandaue, elsewhere = false;
+const isPlace = id => id === 'other' || Object.hasOwn(PRICE_PLACES, id);
+const usePlace = id => { PRICE_DATA = PRICE_PLACES[id] || PRICE_PLACES.mandaue; elsewhere = id === 'other'; };
+const inCebu = () => PRICE_DATA.area === 'Metro Cebu' && !elsewhere;
+/** The newest "What's new" entry. Raise it together with NEWS in app.js. */
+const NEWS_ID = 21;
 const SLOTS = [['b', 'Breakfast'], ['l', 'Lunch'], ['d', 'Dinner']];
-const CATS = ['Groceries', 'Eating out', 'Cooking gas', 'Transport', 'Other'];
+/* The budget is only for food. */
+const CATS = ['Groceries', 'Eating out', 'Snacks and drinks', 'Other'];
 const MAX_DAYS = 31;
 const uid = () => Math.random().toString(36).slice(2, 11);
 const sum = (a, k) => a.reduce((t, x) => t + (+x[k] || 0), 0);
@@ -21,16 +29,16 @@ const NUT = ['kcal', 'p', 'f', 'c'];
 const SODIUM = { egg: 71, tuna: 930, sard: 1690, mong: 15, rice: 5, chik: 45, tokw: 10, gulay: 18, sibu: 4, oil: 0 };
 /* Sodium added while cooking, per person per meal. From USDA values for table salt, soy sauce and fish sauce. */
 const SEASON = [[0, 'None'], [290, 'A pinch: ⅛ tsp salt'], [580, '¼ tsp salt, or 2 tsp soy sauce'], [880, '1 tbsp soy sauce'], [1160, '½ tsp salt, or 2½ tsp patis']];
-/* Pack prices. 'market' = Department of Agriculture report for Mandaue / Metro Cebu (prices.js). 'store' and 'guess' are weaker and are labelled so in the app. */
+/* Pack prices. 'market' = Department of Agriculture report for the chosen place (prices.js). 'store' and 'guess' are weaker and are labelled so in the app. */
 /* Rice price depends on the kind and brand, so the user picks one. Ivory at 60 was reported by the user in Mandaue. */
 const RICE = { ivory: 'Ivory', rice: 'Well-milled, local', ricep: 'Premium, local', ricei: 'Premium, imported', p20: '₱20 rice program' };
 const priceInfo = (id, type = 'ivory') => {
   const m = PRICE_DATA.items, mk = (f, note = '') => ({ kind: 'market', date: PRICE_DATA.asOf, price: round2(f('price')), lo: round2(f('lo')), hi: round2(f('hi')), note });
   return {
-    egg: () => mk(k => m.egg[k] * 15, 'Medium eggs, 15 pieces.'), rice: () => type === 'ivory' || !RICE[type] ? { kind: 'told', date: '2026-12-28', price: 60, lo: 60, hi: 60, note: 'Ivory rice at the Mandaue price you gave.' } : type === 'p20' ? { kind: 'told', date: '2026-12-28', price: 20, lo: 20, hi: 20, note: 'Only for people who qualify, and supply is limited. See Mandaue market prices.' } : mk(k => (m[type] || m.rice)[k], 'Brands can cost more or less than this.'), mong: () => mk(k => m.mong[k] / 4),
+    egg: () => mk(k => m.egg[k] * 15, 'Medium eggs, 15 pieces.'), rice: () => type === 'ivory' || !RICE[type] ? inCebu() ? { kind: 'told', date: '2026-12-28', price: 60, lo: 60, hi: 60, note: 'Ivory rice, as reported by a shopper in Mandaue.' } : mk(k => (m.ricep || m.rice)[k], 'No Ivory price for this place, so this is local premium rice.') : type === 'p20' ? { kind: 'told', date: '2026-12-28', price: 20, lo: 20, hi: 20, note: 'Only for people who qualify, and supply is limited. See Market prices.' } : mk(k => (m[type] || m.rice)[k], 'Brands can cost more or less than this.'), mong: () => mk(k => m.mong[k] / 4),
     gulay: () => ({ ...mk(k => (m.sayote[k] + m.cabbage[k]) / 20, 'Halfway between sayote (cheaper) and cabbage, 100 g.'), lo: round2(Math.min(m.sayote.lo, m.cabbage.lo) / 10), hi: round2(Math.max(m.sayote.hi, m.cabbage.hi) / 10) }),
-    sibu: () => mk(k => m.tomato[k] * .05 + m.onion[k] * .025, '50 g tomato and 25 g onion.'), oil: () => mk(k => m.oils[k], m.oils.here ? '' : 'From nearby Metro Cebu markets; Mandaue listed only the 1-litre bottle.'),
-    chik: () => ({ kind: 'guess', date: '2026-12-28', price: 39, lo: 27, hi: 49, note: 'Boneless breast. The DA lists only whole chicken for Mandaue. Based on ₱387/kg in Davao (January 2026) and Cebu online listings.' }),
+    sibu: () => mk(k => m.tomato[k] * .05 + m.onion[k] * .025, '50 g tomato and 25 g onion.'), oil: () => mk(k => m.oils[k], m.oils.here ? '' : 'From nearby Metro Cebu markets.'),
+    chik: () => ({ kind: 'guess', date: '2026-12-28', price: 39, lo: 27, hi: 49, note: 'Boneless breast. The DA lists only whole chicken. Based on ₱387/kg in Davao (January 2026) and Cebu online listings.' }),
     tokw: () => ({ kind: 'guess', date: '2026-12-28', price: 10, lo: 5, hi: 15, note: 'No current Cebu price found. Sellers elsewhere list ₱5–15 a piece.' }),
     tuna: () => ({ kind: 'store', date: '2026-12-28', price: 42, lo: 35, hi: 48, note: '155 g can. Cebu online stores list ₱35 and ₱48.' }),
     sard: () => ({ kind: 'store', date: '2026-12-28', price: 25, lo: 21, hi: 30, note: '155 g can. A Cebu online store lists ₱21; supermarkets nationally ₱22–30.' })
@@ -53,7 +61,7 @@ const priceRange = it => { if (!isStart(it)) return [it.price, it.price]; const 
 function priceNote(it, now) {
   if (!isStart(it)) return it.price > 0 ? { text: 'Your price', date: it.pdate, weak: !!it.pdate && dayDiff(now, it.pdate) > 60, old: !!it.pdate && dayDiff(now, it.pdate) > 60, note: '' } : { text: 'No price yet', date: '', weak: true, old: false, note: '' };
   const i = priceInfo(it.id, it.type), old = dayDiff(now, i.date) > (i.kind === 'told' ? 60 : 30);
-  return { text: { market: 'Mandaue area market price (DA)', store: 'Store listing, check yours', guess: 'Estimate, no Mandaue price found', told: it.type === 'p20' ? 'Government price, if you qualify' : 'Price you gave' }[i.kind], date: i.kind === 'market' || i.kind === 'told' ? i.date : '', weak: old || i.kind === 'store' || i.kind === 'guess' || it.type === 'p20', old, note: i.note };
+  return { text: { market: elsewhere ? 'Mandaue price, yours may differ' : `${PRICE_DATA.name} market price (DA)`, store: 'Store listing, check yours', guess: 'Estimate, no local price found', told: it.type === 'p20' ? 'Government price, if you qualify' : 'Reported by a Mandaue shopper' }[i.kind], date: i.kind === 'market' || i.kind === 'told' ? i.date : '', weak: old || (elsewhere && i.kind === 'market') || i.kind === 'store' || i.kind === 'guess' || it.type === 'p20', old, note: i.note };
 }
 const starterMeals = () => [
   ['b1', 'b', 'Eggs, tomato & rice', '3 whole eggs, tomato/onion, rice', { egg: 3, sibu: 1, rice: 115, oil: 10 }],
@@ -73,7 +81,20 @@ const moreMeals = () => [
   ['x4', 'l', 'Monggo with egg', '75 g dry monggo, 1 egg, rice', { mong: 75, egg: 1, rice: 115, oil: 5 }],
   ['x5', 'd', 'Tuna with sayote', 'Tuna, cabbage or sayote, tomato/onion, rice', { tuna: 1, gulay: 1, sibu: 1, rice: 115 }],
   ['x6', 'd', 'Chicken & sayote soup', 'Fresh chicken breast cooked through, cabbage or sayote, rice', { chik: 100, gulay: 1, rice: 115, oil: 5 }],
-  ['x7', 'd', 'Eggs with tomato & cabbage', '3 eggs, tomato/onion, cabbage or sayote, rice', { egg: 3, sibu: 1, gulay: 1, rice: 115, oil: 10 }]
+  ['x7', 'd', 'Eggs with tomato & cabbage', '3 eggs, tomato/onion, cabbage or sayote, rice', { egg: 3, sibu: 1, gulay: 1, rice: 115, oil: 10 }],
+  // Bigger protein portions, so a higher protein goal can be reached when the budget allows.
+  ['x8', 'b', 'Chicken & egg rice', '120 g chicken breast, 1 egg, tomato/onion, rice', { chik: 120, egg: 1, sibu: 1, rice: 115, oil: 5 }],
+  ['x9', 'l', 'Big chicken & cabbage stir-fry', '200 g chicken breast, cabbage or sayote, rice', { chik: 200, gulay: 1, rice: 115, oil: 10 }],
+  ['x10', 'l', 'Chicken with monggo', '120 g chicken breast, 60 g dry monggo, rice', { chik: 120, mong: 60, rice: 115, oil: 5 }],
+  ['x11', 'd', 'Big chicken & sayote soup', '200 g chicken breast cooked through, cabbage or sayote, rice', { chik: 200, gulay: 1, rice: 115, oil: 5 }],
+  ['x12', 'd', 'Big chicken & tokwa adobo', '150 g chicken breast, 2 tokwa, rice', { chik: 150, tokw: 2, rice: 115, oil: 10 }],
+  ['x13', 'b', 'Chicken & tokwa scramble', '100 g chicken breast, 2 tokwa, 1 egg, rice', { chik: 100, tokw: 2, egg: 1, sibu: 1, rice: 115, oil: 5 }],
+  ['x14', 'b', 'Big chicken lugaw', 'Rice porridge with 180 g chicken breast and 1 egg', { chik: 180, egg: 1, rice: 80 }],
+  ['x15', 'b', 'Big tokwa & egg scramble', '3 tokwa, 2 eggs, tomato/onion, rice', { tokw: 3, egg: 2, sibu: 1, rice: 115, oil: 5 }],
+  ['x16', 'l', 'Chicken, tokwa & cabbage', '120 g chicken breast, 2 tokwa, cabbage or sayote, rice', { chik: 120, tokw: 2, gulay: 1, rice: 115, oil: 5 }],
+  ['x17', 'l', 'Big tokwa & cabbage stir-fry', '4 tokwa, 1 egg, cabbage or sayote, rice', { tokw: 4, egg: 1, gulay: 1, rice: 115, oil: 5 }],
+  ['x18', 'd', 'Chicken & monggo stew', '150 g chicken breast, 60 g dry monggo, rice', { chik: 150, mong: 60, rice: 115, oil: 5 }],
+  ['x19', 'd', 'Chicken, egg & tomato', '180 g chicken breast, 1 egg, tomato/onion, rice', { chik: 180, egg: 1, sibu: 1, rice: 115, oil: 5 }]
 ].map(([id, slot, name, desc, ing]) => ({ id, slot, name, desc, own: {}, ing: Object.entries(ing).map(([item, qty]) => ({ item, qty })) }));
 /* Days a food keeps: [in a fridge, without one]. Fridge days stay at or under published storage charts.
    No figures were found for Cebu room temperature, so the second numbers are cautious guesses. 0 = lasts the whole plan. */
@@ -81,7 +102,7 @@ const KEEP = { egg: [21, 7], chik: [1, 1], tokw: [1, 1], gulay: [7, 3], sibu: [5
 const keepDays = (S, it) => typeof it.keep === 'number' ? it.keep : KEEP[it.id] ? KEEP[it.id][S.fridge ? 0 : 1] : 0;
 const blankDay = (b = '', l = '', d = '') => ({ b, l, d, done: { b: false, l: false, d: false }, skip: {}, used: {}, log: {} });
 const defaults = now => ({
-  v: 4, budget: 1485, start: now, people: 1, target: 60, rice: 100, auto: true, fridge: false, eggMax: 4, naMax: 2000, season: null, backup: '', limits: {},
+  v: 4, budget: 1485, start: now, people: 1, target: 60, rice: 100, auto: true, fridge: false, eggMax: 4, naMax: 2000, season: null, backup: '', tape: false, place: '', seen: 0, priceDate: '', limits: {},
   items: starterItems(), meals: [...starterMeals(), ...moreMeals()],
   days: Array.from({ length: 14 }, (_, i) => blankDay('b1', i % 2 ? 'l2' : 'l1', i % 2 ? 'd2' : 'd1')),
   extras: [], expenses: [], history: [],
@@ -91,7 +112,7 @@ const defaults = now => ({
 
 /** What a new user starts with: recipes and market prices, but no budget, no planned meals and no protein target. */
 const FIRST_DAY = '2027-01-01';
-const fresh = now => ({ ...defaults(now), budget: 0, target: 0, start: now < FIRST_DAY ? FIRST_DAY : now, days: Array.from({ length: 14 }, () => blankDay()) });
+const fresh = now => ({ ...defaults(now), budget: 0, target: 0, seen: NEWS_ID, start: now < FIRST_DAY ? FIRST_DAY : now, days: Array.from({ length: 14 }, () => blankDay()) });
 /** True if this is still the old sample plan, with nothing recorded by the user. */
 const isSample = S => S.budget === 1485 && S.days.length === 14 && ![S.expenses, S.food, S.body, S.workouts, S.daily, S.history, S.extras].some(a => a.length) && !S.profile.sex && S.items.every(x => !x.have && !x.owed)
   && S.days.every((d, i) => !d.done.b && !d.done.l && !d.done.d && !Object.keys(d.skip).length && d.b === 'b1' && d.l === (i % 2 ? 'l2' : 'l1') && d.d === (i % 2 ? 'd2' : 'd1'));
@@ -198,10 +219,11 @@ function clean(o) {
   const limits = {}; CATS.forEach(c => { const n = nn(o.limits && o.limits[c]); if (n) limits[c] = n; });
   const P = o.profile && typeof o.profile === 'object' ? o.profile : {};
   // Untouched starter prices follow the newest market report shipped with the app.
+  usePlace(o.place);
   items.forEach(it => { if (it.src !== 'start') return; const b = starterItems().find(x => x.id === it.id); if (b && b.unit === it.unit && b.pack === it.pack) it.price = priceInfo(it.id, it.type).price; else it.src = 'you'; });
   const R = {
     v: 4, budget: nn(o.budget), start: o.start, people: clamp(Math.round(nn(o.people, 1)) || 1, 1, 20), target: nn(o.target, 60, 500), rice: inR(o.rice, 20, 300) || 100, auto: o.auto !== false, fridge: o.fridge === true, eggMax: o.eggMax === null ? null : nn(o.eggMax, 4, 50), naMax: o.naMax === null ? null : nn(o.naMax, 2000, 20000), season: SEASON.some(x => x[0] === o.season) ? o.season : null,
-    backup: isDate(o.backup) ? o.backup : '', limits, items, meals, days,
+    backup: isDate(o.backup) ? o.backup : '', tape: o.tape === true, place: isPlace(o.place) ? o.place : '', seen: Math.round(nn(o.seen, 0)), priceDate: isDate(o.priceDate) ? o.priceDate : '', limits, items, meals, days,
     extras: list(o.extras, (x, id) => ({ id, name: str(x.name) || 'Item', qty: str(x.qty), cost: nn(x.cost), bought: !!x.bought })),
     expenses: list(o.expenses, expense),
     history: list(o.history, (h, id) => isDate(h.start) ? { id, start: h.start, len: clamp(Math.round(nn(h.len, 1)), 1, MAX_DAYS), budget: nn(h.budget), eaten: nn(h.eaten), expenses: list(h.expenses, expense) } : null),
@@ -284,11 +306,13 @@ function shopping(S, now, hz = 0, dailyFresh = false, past = false) {
 /** Pantry foods held longer than they are expected to keep. */
 const spoiling = (S, now) => S.items.filter(x => x.have > 0 && x.got && keepDays(S, x) && dayDiff(now, x.got) >= keepDays(S, x));
 /** Times a meal is planned for a third or later day in a row, from today on. */
-const runs = (S, now) => { let n = 0; SLOTS.forEach(([k]) => { for (let i = Math.max(phase(S, now).off, 2); i < S.days.length; i++) { const id = S.days[i][k]; if (id && id === S.days[i - 1][k] && id === S.days[i - 2][k]) n++; } }); return n; };
+const runs = (S, now) => { const from = Math.max(phase(S, now).off, 2); let n = 0; SLOTS.forEach(([k]) => { for (let i = from; i < S.days.length; i++) { const id = S.days[i][k]; if (id && id === S.days[i - 1][k] && id === S.days[i - 2][k]) n++; } }); return n; };
 /** Upcoming days that use the same protein food at breakfast, lunch and dinner. */
-function sameAllDay(S, now) {
-  const main = new Set(proteinValue(S).map(v => v.item.id)), has = new Map(S.meals.map(m => [m.id, m.ing.map(g => g.item).filter(x => main.has(x))]));
-  return S.days.filter((d, i) => i >= phase(S, now).off && (has.get(d.b) || []).some(x => (has.get(d.l) || []).includes(x) && (has.get(d.d) || []).includes(x))).length;
+const sameAllDay = (S, now) => sameCheck(S, now)();
+/** The same count as a quick check. Build it again if recipes or prices change. */
+function sameCheck(S, now) {
+  const from = phase(S, now).off, main = new Set(proteinValue(S).map(v => v.item.id)), has = new Map(S.meals.map(m => [m.id, m.ing.map(g => g.item).filter(x => main.has(x))]));
+  return () => { let n = 0; for (let i = Math.max(from, 0); i < S.days.length; i++) { const d = S.days[i], b = has.get(d.b), l = has.get(d.l), e = has.get(d.d); if (b && l && e && b.some(x => l.includes(x) && e.includes(x))) n++; } return n; };
 }
 /** Returns a quick check of how far the coming days go over the egg and sodium limits. Build it again if recipes or settings change. */
 function limiter(S, now) {
@@ -367,17 +391,24 @@ const proteinValue = S => S.items.filter(x => x.price > 0 && x.nut.p >= 5 && x.n
 const byCat = S => CATS.map(c => ({ cat: c, amt: round2(sum(S.expenses.filter(x => x.cat === c), 'amt')), limit: S.limits[c] || 0 }));
 
 /** Same result as totals().projected, but quick enough to try thousands of plans. */
-function quickCost(S, now) {
-  const off = phase(S, now).off, need = new Map(S.items.map(x => [x.id, x.owed])), used = new Map();
-  S.days.forEach((d, i) => SLOTS.forEach(([k]) => { if (d[k] && !d.done[k] && !(i < off && d.skip[k])) used.set(d[k], (used.get(d[k]) || 0) + S.people); }));
-  used.forEach((n, id) => { const m = mealOf(S, id); if (m) ingOf(S, m).forEach(g => need.set(g.item, need.get(g.item) + g.qty * n)); });
-  let t = sum(S.expenses, 'amt'); S.extras.forEach(x => { if (!x.bought) t += x.cost; });
-  S.items.forEach(x => { const short = need.get(x.id) - x.have; if (short > 1e-6) t += round2(Math.ceil(short / x.pack - 1e-9) * x.price); });
-  return round2(t);
+const quickCost = (S, now) => costCheck(S, now)();
+/** The same cost as a quick check for trying many meals. Build it again if anything but the chosen meals changes. */
+function costCheck(S, now) {
+  const off = phase(S, now).off, at = new Map(S.items.map((x, i) => [x.id, i])), have = S.items.map(x => x.have), uses = new Map(S.meals.map(m => [m.id, ingOf(S, m).map(g => [at.get(g.item), g.qty])]));
+  let fixed = sum(S.expenses, 'amt'); S.extras.forEach(x => { if (!x.bought) fixed += x.cost; });
+  return () => {
+    const need = S.items.map(x => x.owed), used = new Map(); let t = fixed;
+    S.days.forEach((d, i) => { for (const [k] of SLOTS) if (d[k] && !d.done[k] && !(i < off && d.skip[k])) used.set(d[k], (used.get(d[k]) || 0) + S.people); });
+    used.forEach((n, id) => { const m = uses.get(id); if (m) for (const [i, q] of m) need[i] += q * n; });
+    S.items.forEach((x, i) => { const short = need[i] - have[i]; if (short > 1e-6) t += round2(Math.ceil(short / x.pack - 1e-9) * x.price); });
+    return round2(t);
+  };
 }
 
 /* ---------- automatic planner ---------- */
 const MODES = { balanced: { cost: .15, protein: 2, bonus: 0, repeat: 1 }, cheap: { cost: 1, protein: .3, bonus: 0, repeat: .3 }, protein: { cost: .02, protein: 4, bonus: 1, repeat: .4 } };
+/** With a goal, each gram of protein missing on a day weighs this much, so protein and calories come right after staying in budget. */
+const GOAL_PROTEIN = 15, GOAL_KCAL = .5, TRADES = 4000;
 /** Refill uneaten meals from today on: stay in budget first, then protein, cost and variety. */
 function autoPlan(S, now, mode = 'balanced', goal = {}, rnd = Math.random) {
   const cap = S.budget > 0 ? S.budget : Infinity, target = goal.p || S.target || 60, cache = new Map(S.meals.map(m => [m.id, mealNut(S, m)]));
@@ -386,10 +417,10 @@ function autoPlan(S, now, mode = 'balanced', goal = {}, rnd = Math.random) {
   SLOTS.forEach(([k]) => { opts[k] = S.meals.filter(m => m.slot === k && isPriced(S, m)).map(m => m.id); });
   if (!ph.ended) for (let i = Math.max(ph.off, 0); i < ph.len; i++) SLOTS.forEach(([k]) => { if (!S.days[i].done[k] && opts[k].length) open.push([i, k]); });
   if (!open.length) return { changed: 0, fits: totals(S, now).free >= 0 };
-  const limits = limiter(S, now);
+  const limits = limiter(S, now), price = costCheck(S, now), same = sameCheck(S, now);
   const score = () => {
-    const cost = quickCost(S, now), lim = limits(); let s = Math.max(0, cost - cap) * 20 + cost * w.cost + (runs(S, now) + sameAllDay(S, now)) * 150 + lim.eggs * 100 + lim.na * .1;
-    for (let i = Math.max(ph.off, 0); i < ph.len; i++) { const d = S.days[i], p = total(d, 'p'); s += Math.max(0, target - p) * w.protein - p * w.bonus; if (goal.kcal) s += Math.abs(total(d, 'kcal') - goal.kcal) * .15; }
+    const cost = price(), lim = limits(); let s = Math.max(0, cost - cap) * 20 + cost * w.cost + (runs(S, now) + same()) * 150 + lim.eggs * 100 + lim.na * .1;
+    for (let i = Math.max(ph.off, 0); i < ph.len; i++) { const d = S.days[i], p = total(d, 'p'); s += Math.max(0, target - p) * (goal.p ? GOAL_PROTEIN : w.protein) - p * w.bonus; if (goal.kcal) s += Math.abs(total(d, 'kcal') - goal.kcal) * GOAL_KCAL; }
     SLOTS.forEach(([k]) => {
       const n = {};
       S.days.forEach((d, i) => { if (!d[k]) return; n[d[k]] = (n[d[k]] || 0) + 1; if (i && S.days[i - 1][k] === d[k]) s += 12 * w.repeat; });
@@ -400,7 +431,7 @@ function autoPlan(S, now, mode = 'balanced', goal = {}, rnd = Math.random) {
   const read = () => open.map(([i, k]) => S.days[i][k]), write = a => open.forEach(([i, k], n) => { S.days[i][k] = a[n]; });
   const before = read(); let best = null, bestScore = Infinity, poor = true;
   // Three tries, then a few more while the best plan is over budget or repeats a meal three days running.
-  for (let run = 0; run < 3 || (poor && run < 12); run++) {
+  for (let run = 0; run < 3 || (poor && run < (goal.p ? 5 : 30)); run++) {
     write(open.map(([, k]) => opts[k][Math.floor(rnd() * opts[k].length)]));
     let cur = score();
     for (let pass = 0, better = true; better && pass < 6; pass++) {
@@ -411,9 +442,17 @@ function autoPlan(S, now, mode = 'balanced', goal = {}, rnd = Math.random) {
         S.days[i][k] = keep;
       }
     }
-    if (cur < bestScore) { bestScore = cur; best = read(); poor = runs(S, now) + sameAllDay(S, now) + limits().eggs > 0 || quickCost(S, now) > cap; }
+    if (cur < bestScore) { bestScore = cur; best = read(); poor = runs(S, now) + same() + limits().eggs > 0 || price() > cap; }
   }
   write(best);
+  // Trade-offs: change two meals at once, such as a cheaper breakfast to afford a better dinner. One change at a time cannot find these.
+  let now2 = bestScore; const pick = a => a[Math.floor(rnd() * a.length)];
+  for (let n = 0; n < TRADES; n++) {
+    const [i, k] = pick(open), [j, l] = pick(open), a = S.days[i][k], b = S.days[j][l]; if (i === j && k === l) continue;
+    S.days[i][k] = pick(opts[k]); S.days[j][l] = pick(opts[l]); const c = score();
+    if (c < now2 - 1e-9) now2 = c; else { S.days[i][k] = a; S.days[j][l] = b; }
+  }
+  best = read();
   // Over budget? Look once more for the cheapest plan before giving up.
   if (mode !== 'cheap' && totals(S, now).free < 0) {
     const over = totals(S, now).free; autoPlan(S, now, 'cheap', goal, rnd);
@@ -425,14 +464,15 @@ function autoPlan(S, now, mode = 'balanced', goal = {}, rnd = Math.random) {
 
 /** Bring an over-budget plan back within budget by swapping as few uneaten meals as it can.
  *  Changes nothing if the plan already fits, or if no mix of the current recipes would fit. */
-function stretch(S, now) {
+/* gram = pesos a gram of protein is worth when choosing swaps. */
+function stretch(S, now, gram = .1) {
   const none = { changed: [], fits: true, over: 0 }, over = -totals(S, now).free; if (over <= 0) return none;
   const ph = phase(S, now), copy = () => S.days.map(d => [d.b, d.l, d.d]), put = a => S.days.forEach((d, i) => { [d.b, d.l, d.d] = a[i]; }), before = copy();
   const open = []; if (!ph.ended) for (let i = Math.max(ph.off, 0); i < ph.len; i++) SLOTS.forEach(([k]) => { if (!S.days[i].done[k] && S.days[i][k]) open.push([i, k]); });
   // Packs are bought whole, so one swap may save nothing yet. The part-pack value shows whether it still helps.
   const part = () => shopping(S, now).reduce((t, l) => t + l.short / l.item.pack * l.item.price, 0);
-  const limits = limiter(S, now), cost = () => quickCost(S, now) + limits().eggs * 15 + limits().na * .02 + runs(S, now) * 15 + part() * .5 - S.days.reduce((t, d) => t + dayProtein(S, d), 0) * .1;
-  for (let n = 0; n < open.length && quickCost(S, now) > S.budget; n++) {
+  const limits = limiter(S, now), price = costCheck(S, now), cost = () => price() + limits().eggs * 15 + limits().na * .02 + runs(S, now) * 15 + part() * .5 - S.days.reduce((t, d) => t + dayProtein(S, d), 0) * gram;
+  for (let n = 0; n < open.length && price() > S.budget; n++) {
     let best = null, low = cost() - .01;
     for (const [i, k] of open) {
       const was = S.days[i][k];
@@ -457,19 +497,46 @@ function fitRice(S, now, kcal) {
   S.rice = best; return best;
 }
 
+/** Days left in the plan that come within 10% of the protein goal: [reached, all]. */
+const proteinDays = (S, now, p) => { const ph = phase(S, now), d = S.days.slice(clamp(ph.off, 0, ph.len)); return [d.filter(x => dayNut(S, x).p >= p * .9).length, d.length]; };
+/** About how much this plan would cost if it reached the protein goal, to the next ₱50. null if these recipes cannot do it. Leaves S as it was. */
+function budgetForGoal(S, now, goal, rnd = Math.random) {
+  const keep = [S.budget, S.rice, S.days];
+  try {
+    S.days = JSON.parse(JSON.stringify(S.days)); S.budget = 0; const r = planForGoal(S, now, 'balanced', goal, rnd), [ok, all] = proteinDays(S, now, goal.p);
+    return all && r.p >= goal.p * .95 && ok >= all * .8 ? Math.ceil(totals(S, now).projected / 50) * 50 : null;
+  } finally { [S.budget, S.rice, S.days] = keep; }
+}
+/** About the lowest budget, to the next ₱50, where a plan was found that fits and comes within 10% of the protein goal every day (calories too, on average).
+ *  Searches between half of `from` and `from`. null if none was found. Leaves S as it was. */
+function minBudgetForGoal(S, now, goal, from, rnd = Math.random) {
+  const keep = [S.budget, S.rice, S.days], start = JSON.stringify(S.days);
+  const works = b => { for (let i = 0; i < 2; i++) { S.days = JSON.parse(start); S.rice = keep[1]; S.budget = b; const r = planForGoal(S, now, 'balanced', goal, rnd), [ok, all] = proteinDays(S, now, goal.p); if (r.fits && all && ok === all && Math.abs(r.kcal - goal.kcal) <= goal.kcal * .1) return true; } return false; };
+  try {
+    let lo = Math.floor(from / 100) * 50, hi = Math.ceil(from / 50) * 50, best = null;
+    while (hi - lo > 50) { const mid = Math.round((lo + hi) / 100) * 50; if (works(mid)) best = hi = mid; else lo = mid; }
+    return best;
+  } finally { [S.budget, S.rice, S.days] = keep; }
+}
 /** Choose meals and rice portion together so days land near a calorie and protein goal within budget. */
 function planForGoal(S, now, mode, goal, rnd = Math.random) {
   const ph = phase(S, now), days = () => S.days.slice(clamp(ph.off, 0, ph.len)), copy = () => S.days.map(d => [d.b, d.l, d.d]);
   const put = a => S.days.forEach((d, i) => { [d.b, d.l, d.d] = a[i]; });
-  const score = () => days().reduce((t, d) => { const n = dayNut(S, d); return t + Math.abs(n.kcal - goal.kcal) * .15 + Math.max(0, goal.p - n.p) * 2; }, Math.max(0, -totals(S, now).free) * 20);
+  const score = () => days().reduce((t, d) => { const n = dayNut(S, d); return t + Math.abs(n.kcal - goal.kcal) * GOAL_KCAL + Math.max(0, goal.p - n.p) * GOAL_PROTEIN; }, (over => over > 0 ? 5000 + over * 20 : 0)(-totals(S, now).free));
   const start = copy(); let best = null, low = Infinity;
-  for (const r of [50, 70, 90, 110, 130, 150]) {
+  for (const r of [40, 60, 80, 100, 125, 150]) {
     put(start); S.rice = r; autoPlan(S, now, mode, goal, rnd); const s = score();
     if (s < low) { low = s; best = [r, copy()]; }
   }
   put(best[1]); S.rice = best[0]; fitRice(S, now, goal.kcal); if (score() > low) S.rice = best[0];
   const n = days().map(d => dayNut(S, d)), avg = k => n.length ? sum(n, k) / n.length : 0;
   return { kcal: avg('kcal'), p: avg('p'), fits: totals(S, now).free >= 0 };
+}
+
+/** Use another place's market prices. Prices the user paid or typed stay. */
+function setPlace(S, id) {
+  if (!isPlace(id)) return; S.place = id; usePlace(id); S.priceDate = PRICE_DATA.asOf;
+  S.items.forEach(it => { if (isStart(it)) it.price = priceInfo(it.id, it.type).price; });
 }
 
 /* ---------- new plan ---------- */
@@ -488,4 +555,4 @@ function toCSV(S) {
   return '\ufeff' + [['Date', 'Description', 'Category', 'Amount'], ...rows.map(x => [x.date, x.desc, x.cat, x.amt])].map(r => r.map(cell).join(',')).join('\r\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { FIRST_DAY, fresh, isSample, emptySample, SODIUM, SEASON, dayEggs, limiter, sameAllDay, quickCost, moreMeals, keepDays, spoiling, runs, repeats, pending, priceOdd, RICE, fullName, priceInfo, priceRange, priceNote, proteinValue, SLOTS, CATS, NUT, uid, sum, round2, clamp, dayDiff, mealNut, dayNut, ingOf, fitRice, planForGoal, stretch, addDays, isDate, defaults, clean, phase, shopping, missing, buyItem, buyExtra, deleteExpense, setDone, totals, byCat, autoPlan, newCycle, toCSV, mealCost, mealOf, itemOf, dayProtein };
+if (typeof module !== 'undefined') module.exports = { NEWS_ID, budgetForGoal, minBudgetForGoal, proteinDays, usePlace, setPlace, isPlace, FIRST_DAY, fresh, isSample, emptySample, SODIUM, SEASON, dayEggs, limiter, sameAllDay, quickCost, moreMeals, keepDays, spoiling, runs, repeats, pending, priceOdd, RICE, fullName, priceInfo, priceRange, priceNote, proteinValue, SLOTS, CATS, NUT, uid, sum, round2, clamp, dayDiff, mealNut, dayNut, ingOf, fitRice, planForGoal, stretch, addDays, isDate, defaults, clean, phase, shopping, missing, buyItem, buyExtra, deleteExpense, setDone, totals, byCat, autoPlan, newCycle, toCSV, mealCost, mealOf, itemOf, dayProtein };
